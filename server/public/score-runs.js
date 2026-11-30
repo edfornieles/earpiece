@@ -105,7 +105,7 @@
           : sc.roles.map((r) => { const ps = chosen.filter((p) => drafts[p].role === r.key); return `${esc(r.label)}: ${ps.length ? ps.map((p) => 'phone ' + p).join(', ') : r.min ? '<b>needed</b>' : 'none'}`; }).join(' · ');
         const ctl = running.length ? `<button data-op="${running[0].held ? 'resume' : 'hold'}" data-p="${first}">${running[0].held ? 'Resume' : 'Hold'}</button><button data-op="next" data-p="${first}">Next ›</button><button data-op="stop" data-p="${first}">Stop</button>`
           : `<button class="primary" data-op="startgroup" data-s="${sc.id}">▶ Start ${esc(sc.title)}</button>`;
-        out.push(`<div class="srn-group"><b>${esc(sc.title)}</b>${params}<span class="srn-state" style="flex-basis:100%">${cast}${running.length ? '' : ' — ' + esc(sc.about)} Visits must be started: Mother listens through their earbuds.</span>${ctl}</div>`);
+        out.push(`<div class="srn-group"><b>${esc(sc.title)}</b>${params}<span class="srn-state" style="flex-basis:100%">${cast}${running.length ? '' : ' — ' + esc(sc.about)} ${sc.listens === false ? 'Runs any time, even before the session starts.' : 'Visits must be started: Mother listens through their earbuds.'}</span>${ctl}</div>`);
       }
       return out.join('');
     }

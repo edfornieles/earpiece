@@ -4,4 +4,5 @@ module.exports = [
   require('./conversation'),
   require('./directors'),
   require('./middle'),
+  require('./stopstart'),
 ];

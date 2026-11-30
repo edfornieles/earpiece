@@ -928,11 +928,11 @@ const server = http.createServer(async (req, res) => {
           saveSettings(); for (const t of sessions.values()) state(t);
         };
         if (d.op === 'start') {
-          const group = scoreRunner.list().find((x) => x.id === d.id)?.roles;
+          const listed = scoreRunner.list().find((x) => x.id === d.id), group = listed?.roles;
           if (group) {   // a score with roles: {roles: {phone: role}}; it listens to them, so their visits must have started
             const want = Object.keys(d.roles || {}).map(Number).filter((n) => d.roles[n]);
-            const notListening = want.filter((n) => { const s = sessions.get(n); return !s?.ws || s.waiting; });
-            if (notListening.length) throw Error(`Phone ${notListening.join(', ')}: start ${notListening.length > 1 ? 'their visits' : 'its visit'} first (and the session, if in standby). This score needs to hear people through their earbuds.`);
+            const notListening = want.filter((n) => { const s = sessions.get(n); return !s?.ws || (listed.listens && s.waiting); });
+            if (notListening.length) throw Error(listed.listens ? `Phone ${notListening.join(', ')}: start ${notListening.length > 1 ? 'their visits' : 'its visit'} first (and the session, if in standby). This score needs to hear people through their earbuds.` : `Phone ${notListening.join(', ')} is not connected.`);
             setVoice(want, d.voice);
             for (const id of want) { const s = sessions.get(id); s.mode = 'off'; stopAi(s, 'automatic score started'); state(s); }
             scoreRunner.start(String(d.id), { ...(d.params || {}), __roles: d.roles }, want);
@@ -1816,6 +1816,51 @@ function toneTo(s, kind = 'high') {
   logEvent('tone', { id: s.id, kind });
   return true;
 }
+// Raw audio into one earpiece, down the voice line (scores: a shared count-in, a music track). false = phone busy.
+function pcmTo(s, pcm, label = 'audio') {
+  if (!s?.ws || s.speaking || !pcm?.length) return false;
+  s.turn++; s.pending = Buffer.from(pcm); s.speaking = true; s.ttsDone = true; s.playU = ++U; s.playStarted = false; s.playT0 = 0;
+  logEvent('score_audio', { id: s.id, label, secs: +(pcm.length / 2 / RATE).toFixed(1) });
+  return true;
+}
+// Stop whatever is playing in one earpiece now (the phone drops what it has queued).
+function hushPhone(s) {
+  if (!s) return;
+  s.turn++; s.pending = Buffer.alloc(0); s.ttsDone = true;
+  if (s.speaking) { s.speaking = false; s.playT0 = 0; state(s); }
+  if (s.ws) send(s.ws, { type: 'flush' });
+}
+// Speech made once, as audio, so the same words can be sent to several phones at the same instant.
+const renderCache = new Map();
+async function renderSpeech(text, voice) {
+  const k = (voice || '') + '|' + text; if (renderCache.has(k)) return renderCache.get(k);
+  const parts = []; await ai.speak(text, (b) => parts.push(Buffer.from(b)), undefined, voice);
+  const pcm = Buffer.concat(parts); if (renderCache.size > 50) renderCache.clear(); renderCache.set(k, pcm); return pcm;
+}
+// n different pieces of music, `secs` long each: tracks from the sound library first (a different one each),
+// then generated beats at different tempos for whatever is missing.
+async function musicFor(n, secs) {
+  const tracks = soundLib.list().filter((x) => !x.builtIn).sort(() => Math.random() - 0.5), out = [];
+  for (const t of tracks.slice(0, n)) {
+    const f = soundLib.file(t.id); if (!f) continue;
+    const pcm = await new Promise((ok) => { const p = spawn('ffmpeg', ['-v', 'error', '-i', f, '-t', String(secs), '-ac', '1', '-ar', String(RATE), '-f', 's16le', 'pipe:1']); const b = []; p.stdout.on('data', (d) => b.push(d)); p.on('close', () => ok(Buffer.concat(b))); p.on('error', () => ok(null)); });
+    if (pcm?.length) out.push({ label: t.name, pcm });
+  }
+  const tempos = [72, 96, 124, 150].sort(() => Math.random() - 0.5);
+  for (let i = 0; out.length < n; i++) out.push({ label: `beat ${tempos[i % 4]} bpm`, pcm: beat(tempos[i % 4], secs, i) });
+  return out;
+}
+function beat(bpm, secs, seed = 0) {   // a simple kick-and-hat groove, different per seed
+  const n = Math.round(RATE * secs), b = Buffer.alloc(n * 2), step = RATE * 60 / bpm, pitch = [55, 65, 49, 73][seed % 4];
+  for (let i = 0; i < n; i++) {
+    const t = i % step, k = Math.floor(i / step) % 4, half = i % (step / 2);
+    let v = t < RATE * 0.12 ? Math.sin(2 * Math.PI * pitch * (1 + 2 * Math.exp(-t / 400)) * t / RATE) * Math.exp(-t / 1800) * 11000 : 0;   // kick
+    if (half < RATE * 0.02) v += (Math.random() * 2 - 1) * 2500 * Math.exp(-half / 200);   // hat
+    if (k === 2 && t < RATE * 0.15) v += Math.sin(2 * Math.PI * pitch * 4 * t / RATE) * 2500 * Math.exp(-t / 2500);   // a note on the off-beat
+    b.writeInt16LE(Math.max(-32000, Math.min(32000, Math.round(v))), i * 2);
+  }
+  return b;
+}
 function say(s, text, turn, u) {
   s.speaking = true; s.ttsDone = false; s.vad.strict = true; s.playU = u; s.playStarted = false;
   s.abort = new AbortController();
@@ -2101,6 +2146,10 @@ const scoreRunner = new ScoreRunner({
   voices: () => ai.VOICES.map((v) => v.name),
   slots: () => MAX_PHONES,
   tone: (id, kind) => toneTo(sessions.get(id), kind),
+  pcm: (id, pcm, label) => pcmTo(sessions.get(id), pcm, label),
+  hush: (id) => hushPhone(sessions.get(id)),
+  render: (text, voice) => renderSpeech(text, voice),
+  music: (n, secs) => musicFor(n, secs),
   log: (type, data) => logEvent(type, data),
   changed: () => toControls({ type: 'score', ...scoreRunner.status(), lending: cameraLending.status() }),
 });

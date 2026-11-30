@@ -113,7 +113,7 @@ class GroupRun {
       .finally(() => this.stop(this.ending ? 'finished' : 'the score ended'));
   }
   get phones() { return Object.keys(this.roles).map(Number); }
-  minutes() { return Number(this.params.minutes) || 15; }
+  minutes() { return this.score.minutesOf?.(this.params) || Number(this.params.minutes) || 15; }
   elapsed(now = Date.now()) { return (Math.min(now, this.held ? this.heldAt : now) - this.startedAt - this.heldFor) / 1000; }
   progress(now) { return Math.min(1, Math.max(this.skipTo, this.elapsed(now) / (this.minutes() * 60))); }
   movement(p = this.progress()) { const ms = this.score.movements(this.params); return ms.find((m) => p < m.until) || ms[ms.length - 1]; }
@@ -122,7 +122,7 @@ class GroupRun {
     return {
       get running() { return run.running; }, get held() { return run.held; }, get params() { return run.params; },
       roles: run.roles, phones: run.phones, startedAt: run.startedAt,
-      progress: () => run.progress(), movement: () => run.movement(Math.min(0.999, run.progress())), elapsed: () => run.elapsed(),
+      progress: () => run.progress(), movement: () => run.movement(Math.min(0.999, run.progress())), elapsed: () => run.elapsed(), skipped: () => run.skipTo,
       ending: () => { run.ending = true; },
       busy: (p) => run.h.busy(p), here: (p) => run.h.phones().includes(p),
       heard: run.heard, notes: run.notes,
@@ -142,6 +142,17 @@ class GroupRun {
         }
         return false;
       },
+      // Raw audio (PCM, 24 kHz mono) into one earpiece; waits up to `wait` ms for the phone to be free.
+      pcm: async (p, pcm, label = 'audio', wait = 8000) => {
+        for (const until = Date.now() + wait; run.running; await new Promise((r) => setTimeout(r, 100))) {
+          if (run.h.pcm?.(p, pcm, label)) { run.lines.get(p)?.push({ text: `(${label})`, kind: 'Sound', at: Date.now() }); run.h.changed(); return true; }
+          if (Date.now() >= until) return false;
+        }
+        return false;
+      },
+      hush: (p) => run.h.hush?.(p),
+      render: (text, voice) => run.h.render(text, voice),
+      music: (n, secs) => run.h.music(n, secs),
       // A short label the desk shows next to a phone (e.g. "Leading"); '' clears it.
       tag: (p, text) => { if (text) run.tags.set(p, text); else run.tags.delete(p); run.h.changed(); },
       note: (p, text) => { run.notes.push({ phone: p, text, at: Date.now() }); run.h.log('score_note', { score: run.score.id, phone: p, text }); run.h.changed(); },
@@ -179,7 +190,7 @@ class GroupRun {
 
 class ScoreRunner {
   constructor(h) { this.h = h; this.runs = new Map(); }
-  list() { return SCORES.map(({ id, title, about, params, roles }) => ({ id, title, about, params, roles: roles || null })); }
+  list() { return SCORES.map(({ id, title, about, params, roles, listens }) => ({ id, title, about, params, roles: roles || null, listens: listens !== false })); }
   get running() { return this.runs.size > 0; }
   run(phone) { const r = this.runs.get(Number(phone)); if (!r) throw Error(`No score is running on phone ${phone}.`); return r; }
   pick(phone) { return phone == null || phone === 'all' ? [...new Set(this.runs.values())] : [this.run(phone)]; }

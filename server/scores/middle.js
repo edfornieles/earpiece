@@ -33,6 +33,8 @@ const pushFor = (style, p) => style === 'arc' ? (p < 0.3 || p > 0.8 ? 'kind' : '
 
 module.exports = {
   id: 'middle',
+  theme: 'Being watched',
+  props: ['cliff sculpture'],
   title: 'One in the middle',
   about: 'One person stands on the cliff sculpture in silence while the others describe them out loud. Mother whispers to the describers how to go on, and reacts privately to the person on the cliff about what is said.',
   roles: [

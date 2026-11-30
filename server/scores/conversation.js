@@ -71,6 +71,8 @@ ${transcript(api, 16)}`;
 
 module.exports = {
   id: 'conversation',
+  theme: 'Talk & action',
+  props: [],
   title: 'Conversation',
   about: 'Two people talk; Mother sets it going and now and then whispers a private nudge to one of them. Up to two observers watch and whisper what they notice; their notes are kept.',
   roles: [

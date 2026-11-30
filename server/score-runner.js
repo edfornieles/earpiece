@@ -190,7 +190,7 @@ class GroupRun {
 
 class ScoreRunner {
   constructor(h) { this.h = h; this.runs = new Map(); }
-  list() { return SCORES.map(({ id, title, about, params, roles, listens }) => ({ id, title, about, params, roles: roles || null, listens: listens !== false })); }
+  list() { return SCORES.map(({ id, title, about, params, roles, listens, theme, props }) => ({ id, title, about, params, roles: roles || null, listens: listens !== false, theme: theme || 'Other', props: props || [] })); }
   get running() { return this.runs.size > 0; }
   run(phone) { const r = this.runs.get(Number(phone)); if (!r) throw Error(`No score is running on phone ${phone}.`); return r; }
   pick(phone) { return phone == null || phone === 'all' ? [...new Set(this.runs.values())] : [this.run(phone)]; }

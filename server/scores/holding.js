@@ -22,6 +22,8 @@ const jitter = (s) => s * 1000 * (0.85 + Math.random() * 0.3);
 
 module.exports = {
   id: 'holding',
+  theme: 'Care & trust',
+  props: [],
   title: 'Holding you holding me',
   about: 'Partners hold hands; one leads and moves the other around the room, the other follows. Halfway the lead flips. Mother whispers ideas to the leaders and ways of following to the followers.',
   roles: [

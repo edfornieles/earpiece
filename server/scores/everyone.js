@@ -27,6 +27,8 @@ const jitter = (s) => s * 1000 * (0.85 + Math.random() * 0.3);
 
 module.exports = {
   id: 'everyone',
+  theme: 'Power & control',
+  props: ['loose objects', 'sculptures'],
   title: 'Everyone but you',
   about: 'Everyone is given directions, except one person, who is only told to make sure nobody finds out. Directions range from conversations and moving around to moving objects, playing with the sculptures and things to think about.',
   roles: [

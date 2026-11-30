@@ -24,6 +24,8 @@ const jitter = (s) => s * 1000 * (0.8 + Math.random() * 0.4);
 
 module.exports = {
   id: 'directors',
+  theme: 'Power & control',
+  props: [],
   title: 'Directors',
   about: 'One person at a time leads: a beep only they hear means "you lead now". Everyone follows whoever leads; the lead passes on. Mother now and then whispers ideas to the leader and twists to the followers.',
   roles: [{ key: 'p', label: 'Participant', min: 2, max: 4 }],

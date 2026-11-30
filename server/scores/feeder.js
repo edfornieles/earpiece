@@ -36,6 +36,8 @@ const styleAt = (mode, p, prev) => {
 
 module.exports = {
   id: 'feeder',
+  theme: 'Care & trust',
+  props: ['drawer: food (small, soft)'],
   title: 'Feeder',
   about: 'One person is fed by the others, with food from the drawer, in a style Mother directs: from nursing (cradled, tender) to a performed struggle (they resist, the feeder insists). Food is only offered at the lips; a raised hand stops it.',
   roles: [

@@ -38,6 +38,8 @@ const shuffle = (a) => a.slice().sort(() => Math.random() - 0.5);
 
 module.exports = {
   id: 'freeze',
+  theme: 'Being watched',
+  props: [],
   title: 'The Big Freeze',
   about: 'One visitor stays active while everyone else freezes. Mother leads all of the visitor\'s attention, through the still ones as if through a gallery: they become art objects, cultural forms to comment on and think about.',
   roles: [

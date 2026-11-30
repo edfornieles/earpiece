@@ -45,6 +45,8 @@ const HEDGES = /\b(maybe|perhaps|possibly|might|it seems|as if|as though)\b/i;
 
 module.exports = {
   id: 'describing',
+  theme: 'Being watched',
+  props: [],
   title: 'Describing',
   about: 'After Dan Graham. Mother tells each participant, in their own earpiece, what it sees them doing, then who it thinks they are.',
   params: [

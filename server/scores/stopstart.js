@@ -28,6 +28,8 @@ const shuffle = (a) => a.slice().sort(() => Math.random() - 0.5);
 
 module.exports = {
   id: 'stopstart',
+  theme: 'Talk & action',
+  props: ['sound library (optional music)'],
   title: 'Stop start',
   about: 'Rounds of one action for everyone at once: dance, laugh, cry, slow motion, speed walk, hug. Each person gets a private variation (and, to dance, different music); a shared count-in starts it and a shared "Stop." freezes everyone.',
   roles: [{ key: 'p', label: 'Participant', min: 1, max: 4 }],

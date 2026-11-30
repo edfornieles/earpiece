@@ -29,6 +29,8 @@ const pick = (mode, a, b, p) => mode === 'mixed' ? (Math.random() < 0.5 ? a : b)
 
 module.exports = {
   id: 'crawl',
+  theme: 'Power & control',
+  props: ['cliff sculpture'],
   title: 'Crawl maggot',
   about: 'Everyone crawls except one person, who stands above them on the cliff sculpture. Mother tells the one on the cliff they are better, or mocks them for being apart; it encourages the crawlers, or tells them they are lesser and should resent the one above.',
   roles: [

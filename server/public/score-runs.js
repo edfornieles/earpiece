@@ -14,6 +14,7 @@
   .srn-seq{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}.srn-seq button{padding:4px 11px;font-size:13px;margin:0}.srn-seq label{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--dim,#666)}.srn-seq select{width:auto;margin:0;padding:3px 5px}
   .srn-notes{font-size:13px;display:flex;flex-direction:column;gap:6px}.srn-notes summary{cursor:pointer;color:var(--dim,#666);font-size:12px}.srn-notes div{white-space:normal;padding:4px 0}.srn-notes textarea,.srn-notes input{width:100%;box-sizing:border-box;font:inherit}
   .srn-group{border:1px dashed var(--line,#bbb);border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}.srn-group label{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--dim,#666)}.srn-group select{width:auto;margin:0;padding:3px 5px}.srn-group button{padding:4px 11px;font-size:13px;margin:0}.srn-said li em{color:#2a6fb0}.srn-noteli em{color:#7a3fb0}
+.srn-lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}.srn-card{border:1px solid var(--line,#d6d6d6);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}.srn-card h3{margin:0;font-size:16px}.srn-card p{margin:0;font-size:13px}.srn-card .srn-who{font-size:12px;color:var(--dim,#666)}.srn-card button{align-self:flex-start;padding:4px 11px;font-size:13px;margin:4px 0 0}
   .srn-all{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--dim,#666)} .srn-all button{padding:4px 11px;font-size:13px;margin:0}`;
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -115,6 +116,27 @@
       return Promise.all(voices).then(() => api({ op: 'start', id, params: gp(sc), roles })).then(paint).catch((e) => toast(e.message));
     };
 
+    // The Scores page: every score as a card, with who takes part and a button to set the phones up for it.
+    function library(d) {
+      return `<div class="srn-lib">${d.scores.map((sc) => {
+        const who = sc.roles ? sc.roles.map((r) => `${r.min === r.max ? r.min : `${r.min}–${r.max}`} × ${esc(r.label)}`).join(', ') : 'One person per phone; each phone runs its own copy';
+        return `<div class="srn-card"><h3>${esc(sc.title)}</h3><p>${esc(sc.about)}</p><span class="srn-who"><b>Who:</b> ${who}</span><span class="srn-who"><b>Settings:</b> ${sc.params.map((p) => esc(p.label)).join(', ')}</span><button data-op="useScore" data-s="${sc.id}">Set up phones for ${esc(sc.title)}</button></div>`;
+      }).join('')}</div>`;
+    }
+    // Fill the phone rows for a score: solo scores on every phone; group scores hand out roles in order (A, B, observers).
+    function useScore(id) {
+      const d = last, sc = d.scores.find((x) => x.id === id), slots = Array.from({ length: d.slots || 4 }, (_, i) => i + 1);
+      const order = sc.roles ? sc.roles.flatMap((r) => Array(r.max ?? 1).fill(r.key)) : [];
+      slots.forEach((p, i) => {
+        if (d.runs.some((r) => r.phone === p)) return;
+        const voice = drafts[p]?.voice || d.voiceOf?.[p] || '';
+        if (sc.roles && !order[i]) { drafts[p] = { id: '', params: {}, voice }; return; }
+        drafts[p] = { id, params: Object.fromEntries(sc.params.map((q) => [q.key, q.default])), voice, role: order[i] || '' };
+      });
+      paint(d, true);
+      el.querySelector('.srn-row')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
     function paint(d, force) {
       if (!d || !d.scores) return;
       if (!Array.isArray(d.runs)) { el.innerHTML = '<p class="srn-state">Mother is being updated; scores will show here after its restart.</p>'; return; }
@@ -129,7 +151,7 @@
           ${edit && loaded ? '<button data-op="delseq">Delete</button>' : ''}${loaded ? '<button data-op="unload" title="Clear the loaded sequence">Clear</button>' : ''}</div>
         ${edit ? `<div class="srn-notes"><input data-seq-title placeholder="Sequence name" value="${esc(edits.title ?? loaded?.title ?? '')}"><textarea data-seq-notes rows="5" placeholder="Notes for the team: what the sequence is for, what participants are told before they enter, how the voices differ, care and safety, what to watch for…">${esc(edits.notes ?? loaded?.notes ?? '')}</textarea></div>`
           : loaded?.notes ? `<details class="srn-notes" open><summary>Notes</summary><div>${esc(loaded.notes).replace(/\n/g, '<br>')}</div></details>` : ''}`;
-      el.innerHTML = `<div class="srn">${seqBar}${about && d.scores[0] ? `<p class="srn-state" style="margin:0">${esc(d.scores.map((s) => s.title + ': ' + s.about).join(' '))} Choose a score for each phone (or none). Solo scores run on each phone on their own; group scores (Conversation) give each phone a role.</p>` : ''}
+      el.innerHTML = `<div class="srn">${edit ? library(d) : ''}${seqBar}${!edit && about && d.scores[0] ? `<p class="srn-state" style="margin:0">${esc(d.scores.map((s) => s.title + ': ' + s.about).join(' '))} Choose a score for each phone (or none). Solo scores run on each phone on their own; group scores (Conversation) give each phone a role.</p>` : ''}
         ${phones.length ? phones.map((p) => row(p, d)).join('') : '<p class="srn-state">No phone is taking part yet: connect a phone and start its visit.</p>'}
         ${groupBoxes(d, phones)}
         ${idle.length || d.runs.length ? `<div class="srn-all">All phones: ${idle.length >= 1 ? `<button data-op="startall">▶ Start all (${idle.length} phone${idle.length > 1 ? 's' : ''} with a score set)</button>` : ''}${d.runs.length ? `<button data-op="hold" data-p="all">Hold all</button><button data-op="resume" data-p="all">Resume all</button><button data-op="stop" data-p="all">Stop all</button>` : ''}</div>` : ''}
@@ -145,6 +167,7 @@
       if (op === 'saveas') return saveSeq(true);
       if (op === 'unload') { loaded = null; edits = {}; for (const k of Object.keys(drafts)) delete drafts[k]; return paint(last, true); }
       if (op === 'delseq') { if (!loaded || !confirm(`Delete the sequence “${loaded.title}”?`)) return; return seqApi({ op: 'delete', id: loaded.id }).then(() => { loaded = null; paint(last, true); }).catch((x) => toast(x.message)); }
+      if (op === 'useScore') return useScore(b.dataset.s);
       if (op === 'startgroup') return startGroup(b.dataset.s);
       if (op === 'start') return go(startBody(p));
       if (op === 'startall') { const idle = last.phones.filter((x) => !last.runs.some((r) => r.phone === x) && draft(x, last).id && !last.scores.find((y) => y.id === drafts[x].id)?.roles); const groups = [...new Set(Object.values(drafts).filter((dr) => dr.role && last.scores.find((y) => y.id === dr.id)?.roles).map((dr) => dr.id))]; return idle.reduce((pr, x) => pr.then(() => api(startBody(x))), Promise.resolve()).then(() => groups.reduce((pr, g) => pr.then(() => startGroup(g)), Promise.resolve())).then(() => api()).then(paint).catch((x) => toast(x.message)); }

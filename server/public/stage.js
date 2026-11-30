@@ -17,10 +17,10 @@
 
   // ---- session ----
   function paintSession() {
-    const rec = status && !status.standby;
-    $('session').className = 'pill' + (rec ? ' rec' : '');
-    $('session-text').textContent = !status ? 'Connecting…' : rec ? `Recording${status.title ? ' · ' + status.title : ''}` : 'Standby · not recording';
-    const b = $('session-btn'); b.hidden = !status; b.textContent = rec ? 'End session' : 'Start session'; b.className = rec ? 'stop' : 'ghost';
+    const rec = status && !status.standby, t = $('session-text');
+    t.className = rec ? 'rec' : '';
+    t.textContent = !status ? 'Connecting…' : rec ? `Recording${status.title ? ' · ' + status.title : ''}` : 'Standby · not recording';
+    const b = $('session-btn'); b.hidden = !status; b.textContent = rec ? 'End session' : 'Start session';
   }
   $('session-btn').onclick = () => {
     if (status?.standby) { if (confirm('Start the session? Mother restarts in recording mode (about 10 s); phones reconnect by themselves.')) send({ type: 'startSession' }); }
@@ -28,65 +28,80 @@
   };
   setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }, 1000);
 
-  // ---- sequence bar ----
+  // ---- the show: GO stands by the next cue ----
+  // Before a sequence plays, GO plays it; while it plays, GO starts the next cue (cutting the current one short if
+  // it is still running); on the last cue there is nothing to go to. End performance and Stop now sit beside it.
   const title = (id) => scores?.scores.find((s) => s.id === id)?.title || id;
+  const stepsOf = (seq) => seq ? (seq.steps?.length ? seq.steps : [{ phones: seq.phones, then: 'auto' }]) : [];
+  const names = (st) => [...new Set(Object.values(st?.phones || {}).filter(Boolean).map((v) => title(v.score)))].join(' + ') || 'empty';
+  let goAction = null;
   function paintSeq() {
     const Q = scores?.sequence || {}, playing = !!Q.playing, running = !!scores?.runs?.length;
     const sel = $('seq-pick');
-    const opts = `<option value="">${seqs.length ? 'Choose a sequence…' : 'No sequences yet: make one on the Scores page'}</option>` + seqs.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('');
+    const opts = `<option value="">${seqs.length ? 'Choose a sequence…' : 'No sequences yet: make one on the Sequences page'}</option>` + seqs.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('');
     if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; }
     if (playing) picked = Q.id;
     sel.value = picked; sel.disabled = playing;
-    const seq = seqs.find((s) => s.id === picked);
-    const steps = seq ? (seq.steps?.length ? seq.steps : [{ phones: seq.phones, then: 'auto' }]) : [];
-    $('chips').innerHTML = steps.map((st, i) => {
-      const names = [...new Set(Object.values(st.phones || {}).filter(Boolean).map((v) => title(v.score)))].join(' + ') || 'empty';
+    const seq = seqs.find((s) => s.id === picked), steps = stepsOf(seq);
+    $('cues').innerHTML = steps.map((st, i) => {
       const cls = playing ? (i + 1 === Q.step ? 'now' : i + 1 < Q.step ? 'done' : '') : '';
-      return `<span class="chip ${cls}"><small>Step ${i + 1}</small>${esc(names)}</span>${i < steps.length - 1 ? `<span class="arrow" title="${st.then === 'desk' ? 'waits for Next step' : 'automatic'}">${st.then === 'desk' ? '⏸' : '→'}</span>` : ''}`;
+      return `<div class="cue ${cls}"><span class="n">${i + 1}</span><b>${esc(names(st))}</b><small>${i === steps.length - 1 ? 'Last cue' : st.then === 'desk' ? 'Waits for GO' : 'Follows on →'}</small></div>`;
     }).join('');
-    const state = $('seq-state');
-    state.className = 'state' + (Q.error || Q.waiting ? ' warn' : '');
-    state.textContent = playing ? (Q.ending ? 'Ending…' : Q.error ? '⚠ ' + Q.error : Q.waiting ? 'Step finished: press Next step when the room is ready' : `Step ${Q.step} of ${Q.steps}`)
-      : running ? 'Scores running (started from the full desk or Scores page)' : seq ? `${steps.length} step${steps.length > 1 ? 's' : ''}, ready` : '';
-    $('b-play').hidden = playing || running; $('b-play').disabled = !seq;
-    $('b-next').hidden = !playing || Q.step >= Q.steps || Q.ending;
-    $('b-end').hidden = !(playing || running) || Q.ending; $('b-stop').hidden = !(playing || running);
+    let label = 'Choose a sequence', head = 'Nothing standing by', sub = '';
+    goAction = null;
+    if (playing) {
+      const nxt = Q.step < Q.steps ? Q.step + 1 : 0;
+      if (Q.ending) { label = 'Ending'; head = 'Closing lines…'; sub = 'Everyone hears their score\'s closing line, then it stops.'; }
+      else if (Q.error) { label = 'Problem'; head = `Cue ${Q.step}: ${names(steps[Q.step - 1])}`; sub = '⚠ ' + Q.error; if (nxt) goAction = 'next'; }
+      else if (Q.waiting && nxt) { label = 'Standing by'; head = `${nxt} · ${names(steps[nxt - 1])}`; sub = `Cue ${Q.step} has finished. GO when the room is ready.`; goAction = 'next'; }
+      else if (nxt) { label = `Now · cue ${Q.step} of ${Q.steps}`; head = `${Q.step} · ${names(steps[Q.step - 1])}`; sub = `Next: ${nxt} · ${names(steps[nxt - 1])}, ${steps[Q.step - 1]?.then === 'desk' ? 'waits for GO' : 'follows on by itself'}. GO now cuts cue ${Q.step} short.`; goAction = 'next'; }
+      else { label = `Now · last cue`; head = `${Q.step} · ${names(steps[Q.step - 1])}`; sub = 'When it ends, the performance ends.'; }
+    } else if (running) { label = 'Scores running'; head = 'Started outside a sequence'; sub = 'From the Full desk or a phone. End performance or Stop now still work.'; }
+    else if (seq) { label = 'Standing by'; head = `1 · ${names(steps[0])}`; sub = `${seq.title} · ${steps.length} cue${steps.length > 1 ? 's' : ''}. GO starts it.`; goAction = 'play'; }
+    $('now-label').textContent = label; $('now-title').textContent = head; $('now-sub').textContent = sub;
+    $('go').disabled = !goAction;
+    $('b-end').disabled = !(playing || running) || Q.ending; $('b-stop').disabled = !(playing || running);
     $('b-notes').hidden = !seq?.notes; $('notes').textContent = seq?.notes || '';
     if (!seq?.notes) $('notes').hidden = true;
   }
   $('seq-pick').onchange = (e) => { picked = e.target.value; paintSeq(); };
   $('b-notes').onclick = () => { $('notes').hidden = !$('notes').hidden; };
   const seqGo = (body) => q('/api/sequences', body).then(refresh).catch((e) => toast(e.message));
-  $('b-play').onclick = () => seqGo({ op: 'play', id: picked });
-  $('b-next').onclick = () => seqGo({ op: 'nextStep' });
+  const go = () => {
+    if (goAction === 'play') return seqGo({ op: 'play', id: picked });
+    if (goAction === 'next') { const Q = scores?.sequence || {}; if (!Q.waiting && !confirm(`Cue ${Q.step} is still running. Cut it short and GO to cue ${Q.step + 1}?`)) return; return seqGo({ op: 'nextStep' }); }
+  };
+  $('go').onclick = go;
+  document.addEventListener('keydown', (e) => { if (e.code === 'Space' && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(document.activeElement?.tagName || '') && !$('go').disabled) { e.preventDefault(); go(); } });
   $('b-end').onclick = () => { if (confirm('End the performance? Everyone hears their closing line, then it stops.')) seqGo({ op: 'end' }); };
   $('b-stop').onclick = () => { if (confirm('Stop everything now, without closing lines?')) seqGo({ op: 'stop' }); };
 
   // ---- participant tiles ----
   function tileHtml(id) {
     const p = phone(id), st = p.st, run = scores?.runs?.find((r) => r.phone === id), rec = status && !status.standby;
-    const lights = [
-      ['Phone', p.connected, false],
-      [st.headsetName ? 'Earbuds' : 'No earbuds', !!st.headset, p.connected && !st.headset],
-      [st.waiting === false ? 'Visit on' : 'Waiting', st.waiting === false, false],
-      [st.mode === 'auto' ? 'Mother on' : 'Mother off', st.mode === 'auto', false],
-    ].map(([t, on, bad]) => `<span class="light ${on ? 'on' : bad ? 'bad' : ''}">${t}</span>`).join('');
-    const score = run ? `<div class="score"><span><b>${esc(run.title)}</b>${run.roleLabel ? ' · ' + esc(run.roleLabel) : ''} · ${esc(run.movement)} · ${mmss(run.elapsed)} / ${run.minutes}:00${run.held ? ' · held' : ''}</span><div class="bar"><i style="width:${run.progress}%"></i></div></div>`
-      : `<div class="score"><span>${p.connected ? 'No score · Mother as usual' : 'Not connected'}</span></div>`;
+    if (!p.connected && !run) return `<article class="tile slim" data-id="${id}"><span class="num">${id}</span><b>${esc(p.name || `Phone ${id}`)}</b><span>not connected</span></article>`;
+    // problems are inverted, so they show without colour
+    const status2 = [
+      st.headset ? `<span class="ok">Earbuds</span>` : `<span class="inv">No earbuds</span>`,
+      st.waiting === false ? `<span class="ok">Visit on</span>` : `<span>Waiting</span>`,
+      st.mode === 'auto' ? `<span class="ok">Mother on</span>` : `<span>Mother off</span>`,
+      st.held ? `<span class="inv">Held</span>` : '',
+    ].join('');
+    const score = run ? `<div class="score"><b>${esc(run.title)}</b>${run.roleLabel ? ' · ' + esc(run.roleLabel) : ''} · ${esc(run.movement)} · ${mmss(run.elapsed)} / ${run.minutes}:00${run.held ? ' · held' : ''}<div class="bar"><i style="width:${run.progress}%"></i></div></div>`
+      : `<div class="score">No score · Mother as usual</div>`;
     const heard = p.heard.slice(-2).reverse(), said = p.said.slice(-1);
     const feed = heard.map((l, i) => `<div class="line ${i ? 'old' : ''}"><small>Heard</small>${esc(l)}</div>`).join('') + said.map((l) => `<div class="line said"><small>Said</small>${esc(l)}</div>`).join('');
     const talking = st.speaking ? 'talking' : st.listening ? 'hearing' : '';
-    if (!p.connected && !run) return `<article class="tile slim" data-id="${id}"><span class="num">${id}</span><span class="who"><b>${esc(p.name || `Phone ${id}`)}</b><span>not connected</span></span></article>`;
-    return `<article class="tile ${p.connected ? '' : 'off'} ${talking}" data-id="${id}">
-      <div class="th"><span class="num">${id}</span><div class="who"><b>${esc(p.name || st.name || `Phone ${id}`)}</b><span>${esc(st.headsetName || '')}${st.voice ? ' · ' + esc(st.voice) : ''}</span></div></div>
-      <div class="lights">${lights}</div>
+    return `<article class="tile ${talking}" data-id="${id}">
+      <div class="th"><span class="num">${id}</span><div class="who"><b>${esc(p.name || st.name || `Phone ${id}`)}</b><span>${esc(st.headsetName || '')}${st.voice ? (st.headsetName ? ' · ' : '') + esc(st.voice) : ''}</span></div></div>
+      <div class="status">${status2}</div>
       ${run?.tag ? `<span class="tag">${esc(run.tag)}</span>` : ''}
       ${score}
       <div class="feed">${feed || '<span class="empty">Nothing said yet.</span>'}</div>
-      <div class="say"><input data-say="${id}" placeholder="Say to phone ${id}…" maxlength="400" ${p.connected ? '' : 'disabled'}><button data-sayb="${id}" ${p.connected ? '' : 'disabled'}>Say</button></div>
+      <div class="say"><input data-say="${id}" placeholder="Say to phone ${id}…" maxlength="400"><button data-sayb="${id}">Say</button></div>
       <div class="acts">
-        ${rec && st.waiting !== false && p.connected ? `<button data-visit="${id}">Start visit</button>` : ''}
-        ${p.connected ? `<button data-mode="${id}">${st.mode === 'auto' ? 'Mother off' : 'Mother on'}</button>` : ''}
+        ${rec && st.waiting !== false ? `<button data-visit="${id}">Start visit</button>` : ''}
+        <button data-mode="${id}">${st.mode === 'auto' ? 'Mother off' : 'Mother on'}</button>
         ${run ? `<button data-hold="${id}">${run.held ? 'Resume' : 'Hold'}</button>` : ''}
       </div></article>`;
   }

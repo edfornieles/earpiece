@@ -19,6 +19,7 @@ test('held AI-voice talk is spoken to a phone before the session starts', { time
   });
   for (const f of fs.readdirSync(root).filter((f) => f.endsWith('.js'))) fs.copyFileSync(path.join(root, f), path.join(tmp, f));
   fs.cpSync(path.join(root, 'public'), path.join(tmp, 'public'), { recursive: true });
+  fs.cpSync(path.join(root, 'scores'), path.join(tmp, 'scores'), { recursive: true });
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(tmp, 'node_modules'), 'dir');
   fs.writeFileSync(path.join(tmp, '.keys.json'), JSON.stringify({ phone: 'phone', control: 'control', monitor: 'monitor', join: 'join' }));
   fs.writeFileSync(path.join(tmp, 'cameras.json'), '[]');

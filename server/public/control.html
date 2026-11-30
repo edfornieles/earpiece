@@ -956,7 +956,7 @@ scoreApi().then(paintScore).catch(() => {});
 let speakTo = 'phones'; try { speakTo = localStorage.getItem('mother-speak-to') || 'phones'; } catch {}
 function paintSpeakTo() {
   for (const b of document.querySelectorAll('#speakto button')) b.classList.toggle('sel', b.dataset.to === speakTo);
-  $('all').querySelector('small').textContent = { phones: 'everyone', room: 'room speakers', both: 'everyone + room' }[speakTo];
+  { const sm = $('all').querySelector('small'); if (sm) sm.textContent = { phones: 'everyone', room: 'room speakers', both: 'everyone + room' }[speakTo]; }
   $('speakall').placeholder = { phones: 'Type a line for everyone → they hear it in the AI voice (Enter)', room: 'Type a line for the room speakers → spoken in the AI voice (Enter)', both: 'Type a line → every headphone and the room speakers, in the AI voice (Enter)' }[speakTo];
 }
 $('speakto').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; speakTo = b.dataset.to; try { localStorage.setItem('mother-speak-to', speakTo); } catch {} paintSpeakTo(); $('speakall').focus(); };

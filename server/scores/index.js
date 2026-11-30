@@ -10,4 +10,5 @@ module.exports = [
   require('./feeder'),
   require('./holding'),
   require('./crawl'),
+  require('./freeze'),
 ];

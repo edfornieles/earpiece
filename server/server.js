@@ -928,6 +928,17 @@ const server = http.createServer(async (req, res) => {
           saveSettings(); for (const t of sessions.values()) state(t);
         };
         if (d.op === 'start') {
+          const group = scoreRunner.list().find((x) => x.id === d.id)?.roles;
+          if (group) {   // a score with roles: {roles: {phone: role}}; it listens to them, so their visits must have started
+            const want = Object.keys(d.roles || {}).map(Number).filter((n) => d.roles[n]);
+            const notListening = want.filter((n) => { const s = sessions.get(n); return !s?.ws || s.waiting; });
+            if (notListening.length) throw Error(`Phone ${notListening.join(', ')}: start ${notListening.length > 1 ? 'their visits' : 'its visit'} first (and the session, if in standby). This score needs to hear people through their earbuds.`);
+            setVoice(want, d.voice);
+            for (const id of want) { const s = sessions.get(id); s.mode = 'off'; stopAi(s, 'automatic score started'); state(s); }
+            scoreRunner.start(String(d.id), { ...(d.params || {}), __roles: d.roles }, want);
+            logWho('score_start', { ...whoLabel(who), score: d.id, roles: d.roles, params: d.params });
+            return json(res, { ok: true, ...scoreRunner.status() });
+          }
           const ids = Array.isArray(d.phones) ? phoneIds(d.phones) : describingPhones();
           if (!ids.length) throw Error(Array.isArray(d.phones) ? `Phone ${d.phones.join(', ')} is not taking part: connect it and start its visit.` : 'No phone is taking part: connect a phone and start its visit.');
           setVoice(ids, d.voice);
@@ -1609,6 +1620,7 @@ async function heard(s, pcm, when = {}) {
   catch (e) { if (s.visitToken === visit && !s.waiting) report(s, e); return; }
   if (!text || text.replace(/[^a-z]/gi, '').length < 2 || s.waiting || s.visitToken !== visit) return;
   transcript(s, 'participant', text, when);
+  scoreRunner?.heard(s.id, text);   // a group score (Conversation) follows what people say
   s.history.push({ role: 'user', content: `Participant: "${text}"` });
   s.lastActivity = Date.now();
   if (programRunner?.manages(s.id)) { if(!s.edHold && programRunner.token(s.id)===programToken) programRunner.reply(s.id,text); return; }

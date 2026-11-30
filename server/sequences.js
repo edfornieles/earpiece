@@ -20,7 +20,7 @@ class SequenceStore {
       const sc = scores.find((s) => s.id === v.score); if (!sc) throw Error(`Phone ${n}: no such score.`);
       const params = {};
       for (const p of sc.params) { const want = v.params?.[p.key]; const ok = p.options.find((o) => String(o.value) === String(want)); params[p.key] = ok ? ok.value : p.default; }
-      phones[n] = { score: sc.id, params, voice: voices.includes(v.voice) ? v.voice : '' };
+      phones[n] = { score: sc.id, params, voice: voices.includes(v.voice) ? v.voice : '', ...(sc.roles?.some((r) => r.key === v.role) ? { role: v.role } : {}) };
     }
     const now = new Date().toISOString(), old = input.id ? this.get(input.id) : null;
     const seq = { id: old?.id || crypto.randomUUID(), title, notes: String(input.notes || '').slice(0, 20000), phones, created: old?.created || now, updated: now };

@@ -95,23 +95,114 @@ class Run {
   }
 }
 
+// One score shared by several phones, each with a role (e.g. two speakers and two observers in Conversation).
+// The score drives it: score.run(api) is called once and keeps going until api.running is false. The api gives it:
+//   phones (phone -> role), params (live-updatable), progress(), movement(), elapsed(), held, running
+//   speak(phone, text)            say it in that phone's voice, into their earpiece only
+//   busy(phone), here(phone)      speaking/thinking; connected and taking part
+//   heard                         [{ phone, role, text, at }]: what the people said, as Mother heard it
+//   write(images, system, user, opts), see(phone), wait(ms), log(type, data), note(phone, text)
+class GroupRun {
+  constructor(h, score, params, roles, done) {
+    Object.assign(this, { h, score, params: { ...defaults(score), ...clean(score, params) }, roles, done, running: true, ending: false, held: false,
+      startedAt: Date.now(), heldAt: 0, heldFor: 0, skipTo: 0, lines: new Map(), heard: [], notes: [] });
+    for (const p of Object.keys(roles)) this.lines.set(Number(p), []);
+    this.h.log('score_start', { score: score.id, roles, params: this.params });
+    const api = this.api();
+    Promise.resolve().then(() => score.run(api)).catch((e) => { this.h.log('score_error', { score: score.id, message: e.message }); console.error('  group score failed: ' + e.message); })
+      .finally(() => this.stop(this.ending ? 'finished' : 'the score ended'));
+  }
+  get phones() { return Object.keys(this.roles).map(Number); }
+  minutes() { return Number(this.params.minutes) || 15; }
+  elapsed(now = Date.now()) { return (Math.min(now, this.held ? this.heldAt : now) - this.startedAt - this.heldFor) / 1000; }
+  progress(now) { return Math.min(1, Math.max(this.skipTo, this.elapsed(now) / (this.minutes() * 60))); }
+  movement(p = this.progress()) { const ms = this.score.movements(this.params); return ms.find((m) => p < m.until) || ms[ms.length - 1]; }
+  api() {
+    const run = this;
+    return {
+      get running() { return run.running; }, get held() { return run.held; }, get params() { return run.params; },
+      roles: run.roles, phones: run.phones, startedAt: run.startedAt,
+      progress: () => run.progress(), movement: () => run.movement(Math.min(0.999, run.progress())), elapsed: () => run.elapsed(),
+      ending: () => { run.ending = true; },
+      busy: (p) => run.h.busy(p), here: (p) => run.h.phones().includes(p),
+      heard: run.heard, notes: run.notes,
+      write: (...a) => run.h.write(...a), see: (p) => run.h.see(p),
+      wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+      log: (type, data) => run.h.log(type, { score: run.score.id, ...data }),
+      speak: (p, text, kind = '') => {
+        if (!run.running || !text) return;
+        run.lines.get(p)?.push({ text, kind, at: Date.now() });
+        run.h.log('score_line', { score: run.score.id, phone: p, role: run.roles[p], kind, progress: Math.round(run.progress() * 100), text });
+        run.h.speak(p, text, run.score.title); run.h.changed();
+      },
+      note: (p, text) => { run.notes.push({ phone: p, text, at: Date.now() }); run.h.log('score_note', { score: run.score.id, phone: p, text }); run.h.changed(); },
+    };
+  }
+  // What a participant said (from their earbud mic), passed on by the server.
+  hear(phone, text) {
+    if (!this.running || !(phone in this.roles)) return;
+    this.heard.push({ phone, role: this.roles[phone], text, at: Date.now() });
+    if (this.heard.length > 400) this.heard.splice(0, 100);
+    this.score.onHeard?.(this.api(), phone, text);
+    this.h.changed();
+  }
+  set(params) { const ch = clean(this.score, params, true); Object.assign(this.params, ch); this.h.log('score_set', { score: this.score.id, ...ch }); }
+  hold() { if (this.held) return; this.held = true; this.heldAt = Date.now(); this.h.log('score_hold', { score: this.score.id }); }
+  resume() { if (!this.held) return; this.heldFor += Date.now() - this.heldAt; this.held = false; this.h.log('score_resume', { score: this.score.id }); }
+  next() { const m = this.movement(); this.skipTo = Math.min(1, m.until); this.h.log('score_next', { score: this.score.id, to: this.movement(Math.min(0.999, this.skipTo)).name }); }
+  stop(why = 'stopped from the desk') {
+    if (!this.running) return; this.running = false;
+    this.h.log('score_end', { score: this.score.id, why, elapsed: Math.round(this.elapsed()), notes: this.notes.length });
+    this.done(this);
+  }
+  status(phone) {
+    const p = this.progress(), mine = this.lines.get(phone) || [], label = (r) => this.score.roles.find((x) => x.key === r)?.label || r;
+    return { phone, group: true, id: this.score.id, title: this.score.title, role: this.roles[phone], roleLabel: label(this.roles[phone]), held: this.held, ending: this.ending,
+      here: this.h.phones().includes(phone), voice: this.h.voice?.(phone) || '', params: this.params, minutes: this.minutes(), elapsed: Math.round(this.elapsed()),
+      progress: Math.round(p * 100), movement: this.movement(Math.min(0.999, p)).label, movements: this.score.movements(this.params).map((m) => ({ label: m.label, until: m.until })),
+      lines: mine.length, last: mine[mine.length - 1]?.text || '',
+      recent: mine.slice(-12).reverse().map((l) => ({ text: l.text, kind: l.kind || 'Mother', secs: Math.round((l.at - this.startedAt) / 1000) })),
+      said: this.heard.filter((x) => x.phone === phone).slice(-6).reverse().map((x) => ({ text: x.text, secs: Math.round((x.at - this.startedAt) / 1000) })),
+      notes: this.roles[phone] === 'obs' ? this.notes.filter((n) => n.phone === phone).slice(-10).reverse().map((n) => ({ text: n.text, secs: Math.round((n.at - this.startedAt) / 1000) })) : undefined,
+      together: this.phones.filter((x) => x !== phone).map((x) => ({ phone: x, role: label(this.roles[x]) })) };
+  }
+}
+
 class ScoreRunner {
   constructor(h) { this.h = h; this.runs = new Map(); }
-  list() { return SCORES.map(({ id, title, about, params }) => ({ id, title, about, params })); }
+  list() { return SCORES.map(({ id, title, about, params, roles }) => ({ id, title, about, params, roles: roles || null })); }
   get running() { return this.runs.size > 0; }
   run(phone) { const r = this.runs.get(Number(phone)); if (!r) throw Error(`No score is running on phone ${phone}.`); return r; }
-  pick(phone) { return phone == null || phone === 'all' ? [...this.runs.values()] : [this.run(phone)]; }
+  pick(phone) { return phone == null || phone === 'all' ? [...new Set(this.runs.values())] : [this.run(phone)]; }
 
   // Start a score on these phones (each gets its own run with these settings). A phone already running one is restarted.
   start(id, params = {}, phones = this.h.phones()) {
     const score = SCORES.find((s) => s.id === id); if (!score) throw Error('No such score.');
     if (!phones.length) throw Error('No phone is taking part: connect a phone and start its visit.');
+    if (score.roles) return this.startGroup(score, params, phones);
     for (const phone of phones) {
       this.runs.get(phone)?.stop('restarted with new settings');
       this.runs.set(phone, new Run(this.h, phone, score, params, (r) => { if (this.runs.get(r.phone) === r) this.runs.delete(r.phone); this.h.changed(); }));
     }
     this.h.changed();
   }
+  // roles: { phone: roleKey }. Checks the score's role counts; the phones taking part must all be free of other scores.
+  startGroup(score, params, phones, roles = params?.__roles) {
+    roles = Object.fromEntries(Object.entries(roles || {}).map(([p, r]) => [Number(p), String(r)]).filter(([p, r]) => phones.includes(p) && score.roles.some((x) => x.key === r)));
+    for (const r of score.roles) {
+      const n = Object.values(roles).filter((x) => x === r.key).length;
+      if (n < (r.min ?? 0)) throw Error(`${score.title} needs ${r.min > 1 ? r.min + ' phones as ' + r.label : 'a phone as ' + r.label}: choose a role for each phone.`);
+      if (n > (r.max ?? 99)) throw Error(`${score.title} takes at most ${r.max} phone${r.max > 1 ? 's' : ''} as ${r.label}.`);
+    }
+    const ps = Object.keys(roles).map(Number);
+    for (const p of ps) this.runs.get(p)?.stop('restarted with new settings');
+    const { __roles, ...clean } = params || {};
+    const g = new GroupRun(this.h, score, clean, roles, (r) => { for (const p of ps) if (this.runs.get(p) === r) this.runs.delete(p); this.h.changed(); });
+    for (const p of ps) this.runs.set(p, g);
+    this.h.changed();
+  }
+  heard(phone, text) { const r = this.runs.get(Number(phone)); if (r instanceof GroupRun) r.hear(Number(phone), text); }
+  listening(phone) { return this.runs.get(Number(phone)) instanceof GroupRun; }
   set(phone, params) { for (const r of this.pick(phone)) r.set(params); this.h.changed(); }
   hold(phone) { for (const r of this.pick(phone)) r.hold(); this.h.changed(); }
   resume(phone) { for (const r of this.pick(phone)) r.resume(); this.h.changed(); }
@@ -121,7 +212,7 @@ class ScoreRunner {
   status() {
     return { running: this.running, scores: this.list(), phones: this.h.phones(), slots: this.h.slots?.() || 4, voices: this.h.voices?.() || [],
       voiceOf: Object.fromEntries(this.h.phones().map((id) => [id, this.h.voice?.(id) || ''])),
-      runs: [...this.runs.values()].sort((a, b) => a.phone - b.phone).map((r) => r.status()) };
+      runs: [...this.runs.entries()].sort(([a], [b]) => a - b).map(([p, r]) => r.status(p)) };
   }
 }
 

@@ -5,4 +5,6 @@ module.exports = [
   require('./directors'),
   require('./middle'),
   require('./stopstart'),
+  require('./everyone'),
+  require('./blind'),
 ];

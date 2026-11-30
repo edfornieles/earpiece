@@ -15,6 +15,7 @@
   .srn-notes{font-size:13px;display:flex;flex-direction:column;gap:6px}.srn-notes summary{cursor:pointer;color:var(--dim,#666);font-size:12px}.srn-notes div{white-space:normal;padding:4px 0}.srn-notes textarea,.srn-notes input{width:100%;box-sizing:border-box;font:inherit}
   .srn-group{border:1px dashed var(--line,#bbb);border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:13px}.srn-group label{display:inline-flex;gap:4px;align-items:center;font-size:12px;color:var(--dim,#666)}.srn-group select{width:auto;margin:0;padding:3px 5px}.srn-group button{padding:4px 11px;font-size:13px;margin:0}.srn-tag{font-size:12px;font-weight:600;padding:2px 9px;border-radius:20px;background:var(--hot,#e8b391);color:#1a1a1a}.srn-said li em{color:#2a6fb0}.srn-noteli em{color:#7a3fb0}
 .srn-lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}.srn-card{border:1px solid var(--line,#d6d6d6);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}.srn-card h3{margin:0;font-size:16px}.srn-card p{margin:0;font-size:13px}.srn-card .srn-who{font-size:12px;color:var(--dim,#666)}.srn-card button{align-self:flex-start;padding:4px 11px;font-size:13px;margin:4px 0 0}
+  .srn-play{border:1px solid var(--ai,#9aa9e1);border-radius:10px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:13px}.srn-play b{font-size:14px}.srn-play button{padding:5px 12px;font-size:13px;margin:0}.srn-play .end{background:var(--hot,#e8b391);color:#1a1a1a;border-color:var(--hot,#e8b391)}
   .srn-all{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--dim,#666)} .srn-all button{padding:4px 11px;font-size:13px;margin:0}`;
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -146,12 +147,18 @@
       const phones = [...new Set([...(edit ? Array.from({ length: d.slots || 4 }, (_, i) => i + 1) : []), ...d.phones, ...d.runs.map((r) => r.phone), ...Object.keys(drafts).map(Number).filter((n) => drafts[n]?.id)])].sort((a, b) => a - b);
       const idle = phones.filter((p) => d.phones.includes(p) && !d.runs.some((r) => r.phone === p) && draft(p, d).id && !d.scores.find((x) => x.id === drafts[p].id)?.roles);
       const L = d.lending;
+      const Q = d.sequence || {}, stepsOf = (q) => q?.steps?.length || 1;
+      const playBox = Q.playing ? `<div class="srn-play"><b>▶ ${esc(Q.title)}</b><span>Step ${Q.step} of ${Q.steps}: ${esc((Q.stepScores?.[Q.step - 1] || '').split(' + ').map((id) => d.scores.find((x) => x.id === id)?.title || id).join(' + '))}</span>
+          <span class="srn-state">${Q.ending ? 'Ending…' : Q.error ? '⚠ ' + esc(Q.error) : Q.waiting ? 'Step finished: waiting for you to press Next step' : Q.step < Q.steps ? (Q.then === 'desk' ? 'then waits for Next step' : 'then goes on automatically') : 'last step'}</span>
+          ${Q.step < Q.steps && !Q.ending ? '<button data-op="nextstep">Next step ›</button>' : ''}<button class="end" data-op="endperf" title="Everyone hears their score's closing line, then it stops">End performance</button><button data-op="stopnow" title="Cut everything at once">Stop now</button></div>`
+        : d.runs.length ? `<div class="srn-play"><b>Scores running</b><button class="end" data-op="endperf" title="Everyone hears their score's closing line, then it stops">End performance</button><button data-op="stopnow" title="Cut everything at once">Stop now</button></div>`
+        : loaded ? `<div class="srn-play"><b>${esc(loaded.title)}</b><span class="srn-state">${stepsOf(loaded)} step${stepsOf(loaded) > 1 ? 's' : ''}</span><button class="primary" data-op="playseq">▶ Play sequence</button><span class="srn-state">or start phones one by one below</span></div>` : '';
       const seqBar = `<div class="srn-seq"><label>Sequence ${select('data-f="seq"', [{ value: '', label: seqs.length ? 'Load a sequence…' : 'No sequences saved yet' }, ...seqs.map((q) => ({ value: q.id, label: q.title }))], loaded?.id || '', !seqs.length)}</label>
           ${loaded ? `<b>${esc(loaded.title)}</b>` : ''}<button data-op="saveseq">${loaded ? 'Save changes' : 'Save as sequence'}</button>${loaded ? '<button data-op="saveas">Save as new</button>' : ''}
           ${edit && loaded ? '<button data-op="delseq">Delete</button>' : ''}${loaded ? '<button data-op="unload" title="Clear the loaded sequence">Clear</button>' : ''}</div>
         ${edit ? `<div class="srn-notes"><input data-seq-title placeholder="Sequence name" value="${esc(edits.title ?? loaded?.title ?? '')}"><textarea data-seq-notes rows="5" placeholder="Notes for the team: what the sequence is for, what participants are told before they enter, how the voices differ, care and safety, what to watch for…">${esc(edits.notes ?? loaded?.notes ?? '')}</textarea></div>`
           : loaded?.notes ? `<details class="srn-notes" open><summary>Notes</summary><div>${esc(loaded.notes).replace(/\n/g, '<br>')}</div></details>` : ''}`;
-      el.innerHTML = `<div class="srn">${edit ? library(d) : ''}${seqBar}${!edit && about && d.scores[0] ? `<p class="srn-state" style="margin:0">${esc(d.scores.map((s) => s.title + ': ' + s.about).join(' '))} Choose a score for each phone (or none). Solo scores run on each phone on their own; group scores (Conversation) give each phone a role.</p>` : ''}
+      el.innerHTML = `<div class="srn">${edit ? library(d) : ''}${seqBar}${playBox}${!edit && about && d.scores[0] ? `<p class="srn-state" style="margin:0">${esc(d.scores.map((s) => s.title + ': ' + s.about).join(' '))} Choose a score for each phone (or none). Solo scores run on each phone on their own; group scores (Conversation) give each phone a role.</p>` : ''}
         ${phones.length ? phones.map((p) => row(p, d)).join('') : '<p class="srn-state">No phone is taking part yet: connect a phone and start its visit.</p>'}
         ${groupBoxes(d, phones)}
         ${idle.length || d.runs.length ? `<div class="srn-all">All phones: ${idle.length >= 1 ? `<button data-op="startall">▶ Start all (${idle.length} phone${idle.length > 1 ? 's' : ''} with a score set)</button>` : ''}${d.runs.length ? `<button data-op="hold" data-p="all">Hold all</button><button data-op="resume" data-p="all">Resume all</button><button data-op="stop" data-p="all">Stop all</button>` : ''}</div>` : ''}
@@ -168,6 +175,11 @@
       if (op === 'unload') { loaded = null; edits = {}; for (const k of Object.keys(drafts)) delete drafts[k]; return paint(last, true); }
       if (op === 'delseq') { if (!loaded || !confirm(`Delete the sequence “${loaded.title}”?`)) return; return seqApi({ op: 'delete', id: loaded.id }).then(() => { loaded = null; paint(last, true); }).catch((x) => toast(x.message)); }
       if (op === 'useScore') return useScore(b.dataset.s);
+      const seqGo = (body) => seqApi(body).then(() => api()).then(paint).catch((x) => toast(x.message));
+      if (op === 'playseq') return seqGo({ op: 'play', id: loaded.id });
+      if (op === 'nextstep') return seqGo({ op: 'nextStep' });
+      if (op === 'endperf') { if (!confirm('End the performance? Everyone hears their closing line, then it stops.')) return; return seqGo({ op: 'end' }); }
+      if (op === 'stopnow') { if (!confirm('Stop everything now, without closing lines?')) return; return seqGo({ op: 'stop' }); }
       if (op === 'startgroup') return startGroup(b.dataset.s);
       if (op === 'start') return go(startBody(p));
       if (op === 'startall') { const idle = last.phones.filter((x) => !last.runs.some((r) => r.phone === x) && draft(x, last).id && !last.scores.find((y) => y.id === drafts[x].id)?.roles); const groups = [...new Set(Object.values(drafts).filter((dr) => dr.role && last.scores.find((y) => y.id === dr.id)?.roles).map((dr) => dr.id))]; return idle.reduce((pr, x) => pr.then(() => api(startBody(x))), Promise.resolve()).then(() => groups.reduce((pr, g) => pr.then(() => startGroup(g)), Promise.resolve())).then(() => api()).then(paint).catch((x) => toast(x.message)); }
@@ -188,7 +200,7 @@
     el.addEventListener('input', (e) => { if (e.target.matches('[data-seq-notes]')) edits.notes = e.target.value; if (e.target.matches('[data-seq-title]')) edits.title = e.target.value; });
     seqApi().then(() => last && paint(last, true)).catch(() => {});
     const poll = () => api().then(paint).catch(() => {});
-    poll(); setInterval(() => { if (last?.runs?.length || !last) poll(); else if (Math.random() < 0.34) poll(); }, 1500);
+    poll(); setInterval(() => { if (last?.runs?.length || last?.sequence?.playing || !last) poll(); else if (Math.random() < 0.34) poll(); }, 1500);
     return { paint, poll, load: loadSeq };
   };
 })();

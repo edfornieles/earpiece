@@ -55,6 +55,7 @@ module.exports = {
 
     for (let r = 0; r < n && api.running; r++) {
       await waitResume();
+      if (api.skipped() >= 1) break;   // End performance: straight to the ending
       const a = ACTIONS[next()], vary = shuffle(a.vary);
       // each person: the action, then their own variation, privately
       all.forEach((p, i) => api.speak(p, `${a.all} ${vary[i % vary.length]}`, `Round ${r + 1}: ${a.label}`));

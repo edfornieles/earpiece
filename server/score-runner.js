@@ -228,6 +228,8 @@ class ScoreRunner {
   resume(phone) { for (const r of this.pick(phone)) r.resume(); this.h.changed(); }
   next(phone) { for (const r of this.pick(phone)) r.next(); this.h.changed(); }
   stop(phone, why) { for (const r of this.pick(phone)) r.stop(why); this.h.changed(); }
+  // End gracefully: each run jumps to its own ending (people hear its closing line), then stops by itself.
+  end(phone) { for (const r of this.pick(phone)) { r.resume(); r.skipTo = 1; r.h.log('score_end_requested', { score: r.score.id }); } this.h.changed(); }
 
   status() {
     return { running: this.running, scores: this.list(), phones: this.h.phones(), slots: this.h.slots?.() || 4, voices: this.h.voices?.() || [],

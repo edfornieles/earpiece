@@ -896,7 +896,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, { ok: true });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
-    if (p === '/api/scores' && req.method === 'GET') return json(res, { ...scoreRunner.status(), lending: cameraLending.status() });
+    if (p === '/api/scores' && req.method === 'GET') return json(res, { ...scoreRunner.status(), lending: cameraLending.status(), sequence: seqStatus() });
     if (p === '/api/camera-lending' && req.method === 'POST') {   // {movable: [camera ids]}: which cameras agents may turn; {test: phone}: borrow one now
       try {
         const d = await readBody(req, 10e3);
@@ -908,14 +908,18 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
     if (p === '/api/sequences') {   // GET: the saved sequences | POST {op:'save', sequence} | {op:'delete', id}
-      if (req.method !== 'POST') return json(res, { sequences: sequenceStore.list() });
+      if (req.method !== 'POST') return json(res, { sequences: sequenceStore.list(), player: sequencePlayer.status() });
       try {
         const d = await readBody(req, 100e3);
         let out = {};
         if (d.op === 'save') { const seq = sequenceStore.save(d.sequence || {}, { scores: scoreRunner.list(), voices: ai.VOICES.map((v) => v.name) }); out = { saved: seq }; logWho('sequence_saved', { ...whoLabel(who), title: seq.title }); }
         else if (d.op === 'delete') logWho('sequence_deleted', { ...whoLabel(who), title: sequenceStore.remove(String(d.id || '')).title });
+        else if (d.op === 'play') { const seq = sequenceStore.get(String(d.id || '')); if (!seq) throw Error('That sequence no longer exists.'); sequencePlayer.play(seq); logWho('sequence_play', { ...whoLabel(who), title: seq.title }); }
+        else if (d.op === 'nextStep') { await sequencePlayer.next(); logWho('sequence_next', { ...whoLabel(who) }); }
+        else if (d.op === 'end') { sequencePlayer.end(); logWho('performance_end', { ...whoLabel(who) }); }
+        else if (d.op === 'stop') { sequencePlayer.stop(); logWho('performance_stop', { ...whoLabel(who) }); }
         else throw Error('Choose save or delete.');
-        return json(res, { ok: true, ...out, sequences: sequenceStore.list() });
+        return json(res, { ok: true, ...out, sequences: sequenceStore.list(), player: sequencePlayer.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
     if (p === '/api/scores' && req.method === 'POST') {   // {op:'start', id, params, phones?, voice?} | {op:'set', phone?, params, voice?} | {op: hold|resume|next|stop, phone?}  (no phone = every run)
@@ -950,7 +954,7 @@ const server = http.createServer(async (req, res) => {
           scoreRunner.h.changed();
         } else if (d.op === 'tone') {   // test a score's beep on one phone: {op:'tone', phone, kind:'high'|'low'}
           if (!toneTo(sessions.get(Number(d.phone)), d.kind === 'low' ? 'low' : 'high')) throw Error(`Phone ${d.phone} is not connected, or is speaking.`);
-        }        else if (['hold', 'resume', 'next', 'stop'].includes(d.op)) scoreRunner[d.op](d.phone);
+        }        else if (['hold', 'resume', 'next', 'stop', 'end'].includes(d.op)) scoreRunner[d.op](d.phone);
         else throw Error('Choose start, set, hold, resume, next or stop.');
         logWho('score_' + d.op, { ...whoLabel(who), score: d.id, phone: d.phone ?? d.phones ?? 'all', params: d.params, voice: d.voice });
         return json(res, { ok: true, ...scoreRunner.status() });
@@ -2151,8 +2155,31 @@ const scoreRunner = new ScoreRunner({
   render: (text, voice) => renderSpeech(text, voice),
   music: (n, secs) => musicFor(n, secs),
   log: (type, data) => logEvent(type, data),
-  changed: () => toControls({ type: 'score', ...scoreRunner.status(), lending: cameraLending.status() }),
+  changed: () => toControls({ type: 'score', ...scoreRunner.status(), lending: cameraLending.status(), sequence: seqStatus() }),
 });
+// Sequences played on the server, step after step (sequence-player.js).
+var sequencePlayer = null;
+function seqStatus() { return sequencePlayer ? sequencePlayer.status() : { playing: false }; }
+function startStep(step) {   // one step of a sequence: start each score on its phones, with their roles, settings and voices
+  const byScore = {};
+  for (const [n, v] of Object.entries(step.phones || {})) if (v?.score) (byScore[v.score] ||= []).push([Number(n), v]);
+  const problems = [];
+  for (const [id, list] of Object.entries(byScore)) {
+    const listed = scoreRunner.list().find((x) => x.id === id); if (!listed) { problems.push(`no score “${id}”`); continue; }
+    const missing = list.filter(([n]) => { const s = sessions.get(n); return !s?.ws || (listed.roles ? listed.listens && s.waiting : !describingPhones().includes(n)); }).map(([n]) => n);
+    if (missing.length) { problems.push(`${listed.title}: phone ${missing.join(', ')} ${listed.listens && listed.roles ? 'must be connected with its visit started' : 'is not connected'}`); continue; }
+    for (const [n, v] of list) { if (v.voice && ai.VOICES.some((x) => x.name === v.voice)) settings.voices[n] = v.voice; const s = sessions.get(n); s.mode = 'off'; stopAi(s, 'automatic score started'); state(s); }
+    try {
+      if (listed.roles) scoreRunner.start(id, { ...list[0][1].params, __roles: Object.fromEntries(list.map(([n, v]) => [n, v.role])) }, list.map(([n]) => n));
+      else for (const [n, v] of list) scoreRunner.start(id, v.params || {}, [n]);
+    } catch (e) { problems.push(`${listed.title}: ${e.message}`); }
+  }
+  saveSettings(); for (const t of sessions.values()) state(t);
+  if (problems.length) throw Error(problems.join('; '));
+}
+const { SequencePlayer } = require('./sequence-player');
+sequencePlayer = new SequencePlayer({ scoreRunner, startStep, say: (id, text) => scoreRunner.h.speak(id, text, 'Sequence'), log: (t, d) => logEvent(t, d),
+  changed: () => toControls({ type: 'score', ...scoreRunner.status(), lending: cameraLending.status(), sequence: seqStatus() }) });
 // The model is asked for {"action","text","reason"}; if it answers in prose anyway, speak the prose
 // rather than freezing the program.
 function parseDecision(raw) {

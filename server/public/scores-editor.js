@@ -1,5 +1,5 @@
-// The Scores page: the score library, and the sequence editor (name, notes, and what each phone does).
-// Composing only: sequences are run from the live desk (Scores panel → Load a sequence → Start).
+// The Sequences page: name, notes, and cue by cue what each phone does. Composing only: sequences are run from
+// the live desk (choose the sequence → Play). The score library has its own page (score-library.html).
 (function () {
   const key = new URLSearchParams(location.search).get('k') || '';
   const q = (path, body) => fetch(path + (key ? '?k=' + encodeURIComponent(key) : ''), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
@@ -52,23 +52,23 @@
 
   // ---- saved sequences ----
   function renderList() {
-    $('seq-list').innerHTML = `<button class="primary seq-new" data-new>＋ New sequence</button>` + (seqs.length ? seqs.map((q) =>
-      `<button class="seq-item ${cur?.id === q.id ? 'on' : ''}" data-open="${q.id}"><b>${esc(q.title)}</b><span>${esc(summary(q))}</span><small>Saved ${new Date(q.updated).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></button>`).join('')
-      : '<p class="hint">No sequences yet. Start one from a score above, or with “New sequence”.</p>');
+    $('seq-list').innerHTML = `<button class="seq-new" data-new>＋ New sequence</button>` + (seqs.length ? seqs.map((q, i) =>
+      `<button class="seq-item ${cur?.id === q.id ? 'on' : ''}" data-open="${q.id}"><span class="n">${String(i + 1).padStart(2, '0')}</span><b>${esc(q.title)}</b><span>${esc(summary(q))}</span><small>Saved ${new Date(q.updated).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></button>`).join('')
+      : '<p class="none">No sequences yet. Start one here, or from the Score library.</p>');
   }
 
   // ---- the editor ----
   function renderEditor() {
-    if (!cur) { $('seq-edit').innerHTML = '<p class="hint">Choose a sequence on the left, or start a new one.</p>'; return; }
+    if (!cur) { $('seq-edit').innerHTML = '<p class="last">Choose a sequence, or start a new one.</p>'; return; }
     const voiceOpts = (p) => [{ value: '', label: `Phone's own (${S.voiceOf?.[p] || S.voices[0] || 'default'})` }, ...S.voices.map((v) => ({ value: v, label: v }))];
     const rows = slots().map((p) => {
       const ph = st().phones[p] || { score: '' }, sc = ph.score ? scoreById(ph.score) : null;
-      const role = sc?.roles ? select(`data-f="role" data-p="${p}"`, [{ value: '', label: 'Choose…' }, ...sc.roles.map((r) => ({ value: r.key, label: r.label }))], ph.role || '') : '<span class="hint">—</span>';
-      const settings = !sc ? '<span class="hint">Mother as usual</span>' : sc.roles ? '<span class="hint">Uses the shared settings below</span>'
-        : sc.params.map((q) => `<label class="inline">${esc(q.label)} ${select(`data-f="param" data-p="${p}" data-k="${esc(q.key)}"`, q.options, ph.params?.[q.key] ?? q.default)}</label>`).join('');
-      return `<div class="ph-row ${sc ? 'set' : ''}"><b class="ph-name">Phone ${p}</b>
-        <label class="inline">Score ${select(`data-f="score" data-p="${p}"`, [{ value: '', label: 'No score' }, ...S.scores.map((s) => ({ value: s.id, label: s.title }))], ph.score)}</label>
-        ${sc?.roles ? `<label class="inline">Role ${role}</label>` : ''}${sc ? `<label class="inline">Voice ${select(`data-f="voice" data-p="${p}"`, voiceOpts(p), ph.voice || '')}</label>` : ''}
+      const role = sc?.roles ? select(`data-f="role" data-p="${p}"`, [{ value: '', label: 'Choose a role' }, ...sc.roles.map((r) => ({ value: r.key, label: r.label }))], ph.role || '') : '';
+      const settings = !sc ? '<span class="quiet">No score: Mother as usual</span>' : sc.roles ? '<span class="quiet">Uses the shared settings below</span>'
+        : sc.params.map((q) => `<label>${esc(q.label)} ${select(`data-f="param" data-p="${p}" data-k="${esc(q.key)}"`, q.options, ph.params?.[q.key] ?? q.default)}</label>`).join('');
+      return `<div class="ph-row ${sc ? 'set' : ''}"><span class="pn">${p}<small>Phone</small></span>
+        <div class="ph-main"><label>Score ${select(`data-f="score" data-p="${p}"`, [{ value: '', label: 'No score' }, ...S.scores.map((s) => ({ value: s.id, label: s.title }))], ph.score)}</label>
+        ${sc?.roles ? `<label>Role ${role}</label>` : ''}${sc ? `<label>Voice ${select(`data-f="voice" data-p="${p}"`, voiceOpts(p), ph.voice || '')}</label>` : ''}</div>
         <div class="ph-settings">${settings}</div></div>`;
     }).join('');
     const groups = [...new Set(Object.values(st().phones).map((v) => v.score).filter((id) => scoreById(id)?.roles))].map((id) => {
@@ -76,27 +76,28 @@
       const cast = sc.roles.map((r) => { const ps = Object.entries(st().phones).filter(([, v]) => v.score === id && v.role === r.key).map(([n]) => n);
         const bad = ps.length < (r.min ?? 0) || ps.length > (r.max ?? 99);
         return `<span class="${bad ? 'warn' : ''}">${esc(r.label)}: ${ps.length ? ps.map((n) => 'phone ' + n).join(', ') : r.min ? 'needed' : 'none'}</span>`; }).join('');
-      return `<div class="group-box"><h3>${esc(sc.title)} · shared settings</h3><div class="row">${sc.params.map((q) => `<label class="inline">${esc(q.label)} ${select(`data-f="gparam" data-s="${id}" data-k="${esc(q.key)}"`, q.options, vals[q.key] ?? q.default)}</label>`).join('')}</div><div class="cast">${cast}</div></div>`;
+      return `<div class="group-box"><h3>${esc(sc.title)}: shared settings</h3><div class="row">${sc.params.map((q) => `<label>${esc(q.label)} ${select(`data-f="gparam" data-s="${id}" data-k="${esc(q.key)}"`, q.options, vals[q.key] ?? q.default)}</label>`).join('')}</div><div class="cast">${cast}</div></div>`;
     }).join('');
+    const cues = cur.steps.map((step, i) => `<button class="cue ${i === cur.si ? 'on' : ''}" data-step="${i}"><span class="n">${i + 1}</span><b>${esc(stepName(step))}</b><small>${i === cur.steps.length - 1 ? 'Last cue' : step.then === 'desk' ? 'Waits for GO' : 'Follows on →'}</small></button>`).join('');
     $('seq-edit').innerHTML = `
-      <label for="seq-title">Name</label><input id="seq-title" maxlength="120" placeholder="e.g. Two strangers, one confession" value="${esc(cur.title)}">
-      <label for="seq-notes" class="gap">Notes for the team</label>
-      <textarea id="seq-notes" rows="4" placeholder="What the sequence is for, what participants are told before they enter, how the voices differ, care and safety, what to watch for…">${esc(cur.notes)}</textarea>
-      <h3 class="gap">Steps</h3>
-      <div class="steps">${cur.steps.map((step, i) => `<button class="step-tab ${i === cur.si ? 'on' : ''}" data-step="${i}"><small>Step ${i + 1}</small>${esc(stepName(step))}</button>${i < cur.steps.length - 1 ? `<span class="step-arrow" title="${step.then === 'desk' ? 'waits for the desk' : 'automatic'}">${step.then === 'desk' ? '⏸' : '→'}</span>` : ''}`).join('')}<button class="step-add" data-addstep>＋ Add step</button></div>
-      <h3 class="gap">Step ${cur.si + 1}: phones${cur.steps.length > 1 ? ` <button class="step-del" data-delstep>Remove this step</button>` : ''}</h3>
+      <div class="block"><textarea id="seq-title" rows="1" maxlength="120" aria-label="Name" placeholder="Untitled sequence">${esc(cur.title)}</textarea></div>
+      <div class="block"><label for="seq-notes" class="lbl">Notes for the team</label><textarea id="seq-notes" rows="3" placeholder="What it is for, what participants are told before they enter, how the voices differ, care and safety, what to check (props, the drawer)…">${esc(cur.notes)}</textarea></div>
+      <div class="cue-head"><h2>Cues</h2></div>
+      <div class="cues">${cues}<button class="cue add" data-addstep><span class="n">${cur.steps.length + 1}</span><b>＋ Add a cue</b></button></div>
+      <div class="cue-head"><h2>Cue ${cur.si + 1}: phones</h2>${cur.steps.length > 1 ? '<button data-delstep>Remove this cue</button>' : ''}</div>
       <div class="phones">${rows}</div>
       ${groups}
-      ${cur.si < cur.steps.length - 1 ? `<div class="then-box"><label class="inline">When this step ends ${select('data-f="then"', [{ value: 'auto', label: 'go on to the next step automatically' }, { value: 'desk', label: 'wait until the desk presses Next step' }], st().then)}</label>
-        <label for="bridge" class="gap">Bridge line (optional): what Mother says to everyone before step ${cur.si + 2}</label><input id="bridge" maxlength="400" placeholder="e.g. Stay where you are. Something is about to change." value="${esc(st().bridge)}"></div>`
-        : `<p class="hint gap">${cur.steps.length > 1 ? 'Last step: when it ends, the performance ends.' : 'Add a step to link another score after this one.'}</p>`}
-      <div class="row actions" id="seq-actions"></div>`;
-    renderActions();
+      ${cur.si < cur.steps.length - 1 ? `<div class="then"><span class="big">When cue ${cur.si + 1} ends, ${select('data-f="then"', [{ value: 'auto', label: 'go straight on to cue ' + (cur.si + 2) }, { value: 'desk', label: 'wait for GO' }], st().then)}</span>
+        <label for="bridge" class="lbl">Bridge line: what Mother says to everyone before cue ${cur.si + 2} (optional)</label><input id="bridge" maxlength="400" placeholder="Stay where you are. Something is about to change." value="${esc(st().bridge)}"></div>`
+        : `<p class="last">${cur.steps.length > 1 ? 'Last cue: when it ends, the performance ends.' : 'Add a cue to follow this score with another.'}</p>`}
+      <div class="acts" id="seq-actions"></div>`;
+    fitTitle(); renderActions();
   }
+  function fitTitle() { const t = $('seq-title'); if (!t) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
   function renderActions() {
     const a = $('seq-actions'); if (!a) return;
-    a.innerHTML = `<button class="primary" data-save>${cur.id ? 'Save changes' : 'Save sequence'}</button>${cur.id ? '<button data-saveas>Save as new</button><button data-del>Delete</button>' : ''}
-      <span class="hint">${dirty ? 'Unsaved changes' : cur.id ? 'Saved' : ''}</span><span class="hint grow" style="text-align:right">To run it: live desk → Scores → Load a sequence → Start.</span>`;
+    a.innerHTML = `<button class="save" data-save>${cur.id ? 'Save changes' : 'Save sequence'}</button>${cur.id ? '<button class="txt" data-saveas>Save as new</button><button class="txt" data-del>Delete</button>' : ''}
+      <span class="state">${dirty ? 'Unsaved changes' : cur.id ? 'Saved' : ''}</span><span class="grow">To run it: Live desk → choose the sequence → Play.</span>`;
   }
 
   const open = (c) => { if (dirty && !confirm('Discard unsaved changes to this sequence?')) return false; cur = c; dirty = false; renderList(); renderEditor(); return true; };
@@ -139,7 +140,7 @@
       q('/api/sequences', { op: 'delete', id: cur.id }).then((j) => { seqs = j.sequences; dirty = false; cur = null; renderList(); renderEditor(); toast('Deleted.'); }).catch((x) => toast(x.message)); }
   });
   document.addEventListener('input', (e) => {
-    if (e.target.id === 'seq-title') { cur.title = e.target.value; touch(); }
+    if (e.target.id === 'seq-title') { e.target.value = e.target.value.replace(/\n/g, ' '); cur.title = e.target.value; fitTitle(); touch(); }
     if (e.target.id === 'seq-notes') { cur.notes = e.target.value; touch(); }
     if (e.target.id === 'bridge') { st().bridge = e.target.value; touch(); }
   });
@@ -166,6 +167,6 @@
     if (fresh && scoreById(fresh)) { useScore(fresh); history.replaceState(null, '', location.pathname + (key ? '?k=' + encodeURIComponent(key) : '')); return; }
     if (seqs.length) { cur = fromSaved(seqs.slice().sort((x, y) => y.updated.localeCompare(x.updated))[0]); renderList(); }
     renderEditor();
-    if (S.runs?.length) $('running').hidden = false;
-  }).catch((e) => { $('lib').innerHTML = `<p class="hint">Could not load scores: ${esc(e.message)}</p>`; });
+    if (S.runs?.length || S.sequence?.playing) $('running').hidden = false;
+  }).catch((e) => { $('seq-edit').innerHTML = `<p class="last">Could not load scores: ${esc(e.message)}</p>`; });
 })();

@@ -1,50 +1,91 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sequences — Mother</title><link rel="stylesheet" href="setup.css"><link rel="stylesheet" href="programs.css">
 <style>
-.sc-lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:34px}
-.sc-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;display:flex;flex-direction:column;gap:10px}
-.sc-card h2{margin:0;font-size:20px}.sc-card p{margin:0;color:var(--fg);font-size:14px;line-height:1.55}
-.sc-kind{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
-.sc-card dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:2px 0 4px;font-size:13px}.sc-card dt{color:var(--dim)}.sc-card dd{margin:0}
-.sc-card button{align-self:flex-start;margin-top:auto}
-.seq-layout{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;align-items:start}
-#seq-list{display:flex;flex-direction:column;gap:8px}
-.seq-item{text-align:left;display:flex;flex-direction:column;gap:2px;padding:12px 14px;background:transparent;width:100%}
-.seq-item span{font-size:13px;color:var(--dim)}.seq-item small{font-size:11px;color:var(--dim)}
-.seq-item.on{background:var(--active,#2a2d33);border-color:var(--ai)}
-.seq-new{width:100%}
-#seq-edit .gap{margin-top:18px}
-#seq-edit h3{margin:22px 0 10px}
-.phones{display:flex;flex-direction:column}
-.ph-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:12px 0;border-bottom:1px solid var(--line)}
-.ph-row:last-child{border-bottom:0}
-.ph-name{min-width:70px;font-weight:500;color:var(--dim)}.ph-row.set .ph-name{color:var(--fg)}
-.ph-row select{width:auto;padding:6px 8px;margin:0}
-.ph-settings{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px 16px;padding-left:88px;font-size:13px}
-.ph-row:not(.set) .ph-settings{flex-basis:auto;padding-left:0}
-@media (max-width:600px){.ph-settings{padding-left:0}}
-label.inline{display:inline-flex;align-items:center;gap:6px;margin:0;font-size:12px}
-label.inline select{padding:5px 7px}
-.group-box{margin-top:16px;border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.group-box h3{margin:0 0 10px!important}.group-box .cast{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:13px;color:var(--dim)}.group-box .cast .warn{color:var(--hot)}
-.steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.step-tab{display:flex;flex-direction:column;align-items:flex-start;padding:8px 14px;text-align:left;min-width:120px}.step-tab small{font-size:11px;color:var(--dim);letter-spacing:.05em;text-transform:uppercase}
-.step-tab.on{border-color:var(--ai);background:var(--active,#2a2d33)}.step-arrow{color:var(--dim);font-size:16px}.step-add{padding:8px 14px}
-.step-del{font-size:12px;padding:3px 10px;margin-left:10px;text-transform:none;letter-spacing:0}
-.then-box{margin-top:18px;border:1px dashed var(--line);border-radius:10px;padding:14px 16px}
-.actions{margin-top:22px}.grow{flex:1}
-details.scripted{margin-top:40px;border-top:1px solid var(--line);padding-top:18px}
+/* Sequences, in the manner of Vignelli's Stendig calendar: Helvetica only, tight bold numbers, hairline grid, black and white. */
+.sq{--k:#0b0b0b;--w:#fafaf7;--g:#9a9a95;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:var(--k);background:var(--w)}
+.sq *{box-sizing:border-box}
+.sq-top{padding:44px 44px 30px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:end;border-bottom:2px solid var(--k)}
+.sq-top h1{margin:0;font-weight:700;font-size:clamp(48px,7vw,112px);line-height:.86;letter-spacing:-.055em;color:var(--k)}
+.sq-top p{margin:0 0 12px;font-size:15px;line-height:1.38;max-width:40ch}
+.sq-top a{font-size:14px;font-weight:700;color:var(--k);text-decoration:underline;text-underline-offset:3px}
+.sq-body{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:60vh}
+#running{grid-column:1/-1;margin:0;padding:12px 44px;background:var(--k);color:var(--w);font-size:14px}
+#running b{font-weight:700}
+#seq-list{border-right:1px solid var(--k);display:flex;flex-direction:column}
+#seq-edit{padding:0 0 60px;min-width:0}
+/* the list of sequences */
+body.mother-shell .sq button{font:inherit;color:inherit;background:none;border:0;border-radius:0;filter:none;padding:0;cursor:pointer;text-align:left}
+body.mother-shell .sq button:focus-visible{outline:2px solid var(--k);outline-offset:2px}
+body.mother-shell .sq .seq-new{padding:18px 20px 16px 44px;font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px;border-bottom:1px solid var(--k)}
+body.mother-shell .sq .seq-item{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;padding:16px 20px 18px 44px;border-bottom:1px solid var(--k);width:100%}
+.seq-item .n{grid-row:span 3;font-weight:700;font-size:44px;line-height:.82;letter-spacing:-.06em}
+.seq-item b{font-size:16px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.seq-item span{font-size:12px;line-height:1.35;color:#555}.seq-item small{font-size:11px;color:var(--g)}
+body.mother-shell .sq .seq-item.on{background:var(--k);color:var(--w)}.sq .seq-item.on span,.sq .seq-item.on small{color:#cfcfc9}
+.sq .none{padding:18px 20px 18px 44px;font-size:14px;color:#555}
+/* the editor */
+.sq .block{padding:0 44px;border-bottom:1px solid var(--k)}
+.sq .lbl{display:block;font-size:12px;font-weight:700;margin:18px 0 6px;color:var(--k)}
+body.mother-shell .sq input,body.mother-shell .sq textarea,body.mother-shell .sq select{font:inherit;color:var(--k);background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;width:100%}
+body.mother-shell .sq #seq-title{resize:none;overflow:hidden;display:block;font-weight:700;font-size:clamp(34px,4.6vw,72px);line-height:.95;letter-spacing:-.05em;padding:26px 0 22px}
+body.mother-shell .sq #seq-title::placeholder{color:#c9c9c3}
+body.mother-shell .sq #seq-notes{font-size:15px;line-height:1.45;padding:0 0 20px;resize:vertical;min-height:70px}
+body.mother-shell .sq textarea::placeholder,body.mother-shell .sq input::placeholder{color:#a9a9a3}
+body.mother-shell .sq select{width:auto;max-width:100%;font-size:14px;font-weight:700;border-bottom:1px solid var(--k);padding:3px 18px 3px 0;cursor:pointer;appearance:none;background:linear-gradient(45deg,transparent 50%,currentColor 50%) right 6px top 55%/5px 5px no-repeat,linear-gradient(-45deg,transparent 50%,currentColor 50%) right 2px top 55%/5px 5px no-repeat}
+/* cues */
+.cues{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));border-top:2px solid var(--k);margin:0 44px}
+body.mother-shell .sq .cue{display:flex;flex-direction:column;gap:6px;min-height:190px;padding:12px 14px 14px;border-right:1px solid var(--k);border-bottom:1px solid var(--k)}
+.cue .n{font-weight:700;font-size:92px;line-height:.8;letter-spacing:-.07em;margin:0 0 8px -.03em}
+.cue b{font-size:15px;font-weight:700;letter-spacing:-.015em;line-height:1.15}
+.cue small{margin-top:auto;font-size:11px;font-weight:700}
+body.mother-shell .sq .cue.on{background:var(--k);color:var(--w)}
+body.mother-shell .sq .cue.add{justify-content:flex-end;color:#b0b0aa}.cue.add .n{color:#d8d8d2}
+.sq .cue-head{display:flex;align-items:baseline;gap:18px;margin:34px 44px 0;border-bottom:2px solid var(--k);padding-bottom:10px}
+.sq .cue-head h2{margin:0;font-size:28px;font-weight:700;letter-spacing:-.035em}
+body.mother-shell .sq .cue-head button{font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:3px;color:#666}
+/* phones */
+.phones{margin:0 44px}
+.ph-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:4px 18px;padding:14px 0 16px;border-bottom:1px solid var(--k)}
+.ph-row .pn{grid-row:span 2;font-weight:700;font-size:40px;line-height:.85;letter-spacing:-.06em;color:#c4c4be}.ph-row.set .pn{color:var(--k)}
+.ph-row .pn small{display:block;font-size:11px;letter-spacing:0;font-weight:700;margin-top:6px;color:inherit}
+.ph-main{display:flex;flex-wrap:wrap;gap:8px 26px;align-items:center}
+.ph-main label,.ph-settings label{display:inline-flex;align-items:baseline;gap:8px;font-size:12px;color:#555;margin:0}
+.ph-settings{display:flex;flex-wrap:wrap;gap:8px 26px;font-size:13px;color:#555}
+.ph-settings .quiet{color:var(--g)}
+.group-box{margin:22px 44px 0;border:2px solid var(--k);padding:16px 18px 18px}
+.group-box h3{margin:0 0 12px;font-size:16px;font-weight:700;letter-spacing:-.02em;text-transform:none;color:var(--k)}
+.group-box .row{display:flex;flex-wrap:wrap;gap:10px 26px}
+.group-box label{display:inline-flex;align-items:baseline;gap:8px;font-size:12px;color:#555;margin:0}
+.group-box .cast{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:14px;font-size:13px;font-weight:700}
+.group-box .cast .warn{text-decoration:underline wavy;text-underline-offset:4px}
+/* when this cue ends */
+.then{margin:26px 44px 0;background:var(--k);color:var(--w);padding:18px 20px 20px;display:grid;gap:12px}
+.then .big{font-size:22px;font-weight:700;letter-spacing:-.025em}
+body.mother-shell .sq .then select,body.mother-shell .sq .then input{color:var(--w);border-bottom-color:var(--w)}
+body.mother-shell .sq .then .big select{font-size:22px;letter-spacing:-.025em;padding-right:22px}
+body.mother-shell .sq .then input{border-bottom:1px solid #777;padding:6px 0;font-size:15px}
+.then .lbl{color:#cfcfc9;margin:4px 0 0}
+.sq .last{margin:22px 44px 0;font-size:14px;color:#555}
+/* actions */
+.sq .acts{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px;margin:30px 44px 0}
+body.mother-shell .sq .acts .save{background:var(--k);color:var(--w);padding:14px 22px;font-weight:700;font-size:15px}
+body.mother-shell .sq .acts .txt{font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.sq .acts .state{font-size:13px;color:#555}.sq .acts .grow{flex:1;text-align:right;font-size:12px;color:var(--g)}
+details.scripted{margin:50px 44px 0;border-top:1px solid #ccc;padding-top:18px}
 details.scripted>summary{cursor:pointer;color:var(--dim);font-size:14px;list-style:none}details.scripted>summary::before{content:'▸ ';}details.scripted[open]>summary::before{content:'▾ '}
 details.scripted[open]>summary{margin-bottom:18px}
-#running{margin-bottom:20px}
-#seq-edit,#seq-list{min-width:0}
-@media (max-width:1150px){.seq-layout{grid-template-columns:minmax(0,1fr)}#seq-list{flex-direction:row;flex-wrap:wrap}#seq-list .seq-item,#seq-list .seq-new{width:auto;flex:0 1 240px}}
-@media (max-width:700px){.sc-lib{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:1000px){.sq-body{grid-template-columns:minmax(0,1fr)}#seq-list{border-right:0;border-bottom:2px solid var(--k)}}
+@media (max-width:700px){.sq-top{grid-template-columns:minmax(0,1fr);padding:28px 16px 20px}.sq .block,.cues,.phones,.group-box,.then,.sq .last,.sq .acts,.sq .cue-head{margin-left:16px;margin-right:16px}.sq .block{padding:0;margin:0 16px}body.mother-shell .sq .seq-new,body.mother-shell .sq .seq-item,.sq .none{padding-left:16px}.ph-row{grid-template-columns:56px minmax(0,1fr)}.ph-row .pn{font-size:30px}.cues{grid-template-columns:repeat(2,minmax(0,1fr))}.cue .n{font-size:64px}#running{padding:12px 16px}details.scripted{margin:40px 16px 0}}
 </style></head><body>
-<header class="pagehead"><div><div class="eyebrow">Workspace</div><h1>Sequences</h1><p>What each phone does, step by step: which score, which role, voice and settings. Sequences are run from the live desk.</p></div><a class="button" id="to-lib" href="/score-library">Score library →</a></header>
+<div class="sq">
+  <header class="sq-top"><h1>Sequences</h1><div><p>What each phone does, cue by cue: which score, which role, voice and settings. Sequences are run from the live desk.</p><a id="to-lib" href="/score-library">Score library →</a></div></header>
+  <div class="sq-body">
+    <p id="running" hidden><b>A score is running on the live desk.</b> Changes here don't affect it.</p>
+    <aside id="seq-list"></aside>
+    <div id="seq-edit"></div>
+  </div>
+  <span id="sequences"></span>
+</div>
 <main>
-<div id="running" class="panel" hidden><b>A score is running on the live desk.</b> <span class="hint">Changes here don't affect it; edit a sequence, save, and load it on the desk next time.</span></div>
-<div class="eyebrow" id="sequences">Sequences</div>
-<section class="seq-layout"><aside id="seq-list"></aside><div class="panel" id="seq-edit"></div></section>
 <details class="scripted"><summary>Scripted scores (older editor: write a score in scenes and roles)</summary>
 <div class="layout program-layout"><aside class="panel"><h2>Written scores</h2><div class="stack"><button id="new">New scripted score</button><button id="example">Four-role example</button></div><div id="library" class="stack actions"></div></aside>
 <section><div class="panel" id="draft-generator"><div class="eyebrow">Begin with an idea</div><h2>Let Mother write the first draft</h2><p class="hint">Describe what you want to achieve and how the performance should unfold. Mother will turn it into editable scenes, roles, spoken passages and pauses.</p><label for="draft-brief">Your description</label><textarea id="draft-brief" rows="5" maxlength="12000" placeholder="Four people begin separately in the gallery, gradually become aware of each other, then meet in pairs. I want a feeling of uncertainty becoming trust. Use slow movement, hesitant speech, long silences and occasional questions. End with them standing together. Avoid touching artworks."></textarea><div class="row actions"><label class="grow">Number of roles<input id="draft-roles" type="number" min="1" max="16" value="4"></label><label class="grow">Approximate minutes<input id="draft-minutes" type="number" min="1" max="120" value="10"></label></div><div class="row actions"><button id="generate-draft" class="primary">Generate first draft</button><button id="cancel-draft" hidden>Cancel</button><span id="generation-state" class="hint" role="status" aria-live="polite"></span></div><div id="generated-result" class="divider" hidden><p id="generated-summary"></p><button id="open-generated">Open generated draft in editor</button></div><p class="hint divider">The result opens as an unsaved draft. Edit any part, then save it to your programs. Generating does not change a selected session or start playback. Timing is approximate when replies and live interactions are involved.</p></div><div id="empty" class="panel"><h2>A score for one person or many</h2><p>Begin with a blank program or the editable four-role example. Roles stay separate; scenes and dependencies coordinate when they meet.</p></div><div id="editor" hidden>

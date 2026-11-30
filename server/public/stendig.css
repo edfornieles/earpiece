@@ -1,0 +1,95 @@
+/* Mother, in the manner of Massimo Vignelli's Stendig calendar (1966).
+   Loaded last on every page (staff pages through nav.js; public pages link it directly with <body class="stendig">).
+   Helvetica only; tight bold type; hairline rules; square corners; black and white sheets. One accent is kept,
+   Vignelli's red, only for "recording" and genuine warnings, so they still catch the eye.
+   Workspace pages are white sheets; the live desk (body.live-desk) is a black sheet.
+   To go back to the earlier look: remove this file's <link> from nav.js (and the public pages), or check out the
+   git tag "before-redesign". */
+
+/* ---------- the sheets ---------- */
+body.mother-shell, body.stendig {
+  --bg:#fafaf7; --card:#fafaf7; --line:#0b0b0b; --fg:#0b0b0b; --dim:#66665f; --hot:#e3241b; --ok:#0b0b0b; --ai:#0b0b0b;
+  --active:#e8e8e2; --field:transparent; --soft:#d9d9d2;
+  color-scheme: light; background: var(--bg); color: var(--fg);
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;
+}
+body.mother-shell.live-desk, body.stendig.sheet-black {
+  --bg:#0a0a0a; --card:#0a0a0a; --line:#f4f4f0; --fg:#f4f4f0; --dim:#94948e; --hot:#ff3b2f; --ok:#f4f4f0; --ai:#f4f4f0;
+  --active:#26262a; --field:transparent; --soft:#3a3a3a;
+  color-scheme: dark;
+}
+:is(body.mother-shell, body.stendig) :is(*, *::before, *::after) { border-radius: 0 !important; box-shadow: none !important; }
+:is(body.mother-shell, body.stendig) :is(input, textarea, select, button) { font-family: inherit; }
+
+/* ---------- type ---------- */
+:is(body.mother-shell, body.stendig) :is(h1, h2, h3, h4) { font-family: inherit; color: inherit; }
+:is(body.mother-shell, body.stendig) h1 { font-weight: 700; letter-spacing: -.055em; line-height: .9; }
+:is(body.mother-shell, body.stendig) header.pagehead h1 { font-size: clamp(44px, 6vw, 96px); margin-bottom: 14px; }
+:is(body.mother-shell, body.stendig) h2 { font-weight: 700; letter-spacing: -.03em; }
+:is(body.mother-shell, body.stendig) h3 { font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--fg); }
+:is(body.mother-shell, body.stendig) .eyebrow { font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--fg); font-size: 13px; }
+:is(body.mother-shell, body.stendig) :is(.hint, .muted) { color: var(--dim); }
+:is(body.mother-shell, body.stendig) a { color: inherit; }
+:is(body.mother-shell, body.stendig) header.pagehead { border-bottom: 2px solid var(--line); margin-bottom: 28px; }
+:is(body.mother-shell, body.stendig) header.pagehead p { color: var(--fg); }
+
+/* ---------- surfaces ---------- */
+:is(body.mother-shell, body.stendig) :is(.panel, .card, .box, .folk, .arr, .notice, .slot) { background: var(--bg); border: 1px solid var(--line); }
+:is(body.mother-shell, body.stendig) .badge { border: 1px solid var(--line); color: var(--fg); font-weight: 700; }
+:is(body.mother-shell, body.stendig) .badge.ok { color: var(--fg); border-color: var(--line); }
+:is(body.mother-shell, body.stendig) .badge.warn { color: var(--hot); border-color: var(--hot); }
+:is(body.mother-shell, body.stendig) hr { border: 0; border-top: 1px solid var(--line); }
+:is(body.mother-shell, body.stendig) table { border-collapse: collapse; }
+:is(body.mother-shell, body.stendig) :is(th, td) { border-color: var(--line); }
+:is(body.mother-shell, body.stendig) .log { background: transparent; border: 1px solid var(--line); }
+
+/* ---------- controls ---------- */
+:is(body.mother-shell, body.stendig) :is(button, .button) {
+  background: transparent; color: var(--fg); border: 1px solid var(--line); font-weight: 700; filter: none; }
+:is(body.mother-shell, body.stendig) :is(button, .button):hover:not(:disabled) { background: var(--fg); color: var(--bg); filter: none; }
+:is(body.mother-shell, body.stendig) :is(button.primary, .button.primary) { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+:is(body.mother-shell, body.stendig) :is(button.primary, .button.primary):hover:not(:disabled) { background: transparent; color: var(--fg); }
+:is(body.mother-shell, body.stendig) :is(button.on, button[aria-pressed=true]) { background: var(--fg); color: var(--bg); }
+:is(body.mother-shell, body.stendig) :is(input, textarea, select) { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+:is(body.mother-shell, body.stendig) :is(input, textarea)::placeholder { color: var(--dim); }
+:is(body.mother-shell, body.stendig) :is(input[type=checkbox], input[type=radio], input[type=range]) { accent-color: var(--fg); }
+:is(body.mother-shell, body.stendig) select option { color: #000; background: #fff; }
+:is(body.mother-shell, body.stendig) :is(button, a, input, select, textarea, summary):focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+:is(body.mother-shell, body.stendig) #toast { background: var(--fg); color: var(--bg); border: 0; font-weight: 700; }
+
+/* ---------- the sidebar ---------- */
+body.mother-shell #sitenav { background: var(--bg); border-right: 1px solid var(--line); font-family: inherit; }
+body.mother-shell #sitenav .brand { font-weight: 700; letter-spacing: -.055em; font-size: 26px; color: var(--fg); }
+body.mother-shell #sitenav a { color: var(--fg); }
+body.mother-shell #sitenav a.section { font-weight: 700; }
+body.mother-shell #sitenav a.sub { color: var(--dim); }
+body.mother-shell #sitenav a:hover { background: transparent; text-decoration: underline; text-underline-offset: 3px; }
+body.mother-shell #sitenav a.on, body.mother-shell #sitenav a.sub.on { background: var(--fg); color: var(--bg); text-decoration: none; }
+body.mother-shell #sitenav .nav-group { color: var(--dim) !important; font-weight: 700; letter-spacing: 0; text-transform: none; }
+body.mother-shell #sitenav .st { border-top: 1px solid var(--line); color: var(--dim); }
+body.mother-shell #sitenav .st .next { color: var(--fg); font-weight: 700; }
+body.mother-shell #sitenav .st.rec { color: var(--hot); }
+@media (max-width: 760px) { body.mother-shell #sitenav { border-right: 0; border-bottom: 1px solid var(--line); } }
+
+/* ---------- the live desk (black sheet) ---------- */
+body.live-desk #standbybar { background: transparent; border: 1px solid var(--line); color: var(--dim); }
+body.live-desk #standbybar b { color: var(--fg); font-weight: 700; }
+body.live-desk #startsession { background: var(--hot); color: #fff; border-color: var(--hot); }
+body.live-desk .desk-workspace { background: transparent; border: 1px solid var(--line); }
+body.live-desk #roster { border-color: var(--line); }
+body.live-desk .phone-index { font-family: inherit; font-weight: 700; font-size: 20px; letter-spacing: -.05em; color: var(--fg); }
+body.live-desk .phone-row[aria-pressed=true] { background: var(--fg); color: var(--bg); }
+body.live-desk .phone-row[aria-pressed=true] :is(small, .phone-index) { color: var(--bg); }
+body.live-desk .card .log { background: transparent; }
+body.live-desk .meter { background: var(--soft); }
+body.live-desk .cam { outline: 1px solid var(--soft); }
+body.live-desk .cam img { filter: grayscale(1) contrast(1.05); }
+body.live-desk .connection-dot { background: var(--soft); }
+body.live-desk .phone-row.connected .connection-dot { background: var(--fg); }
+body.live-desk .phone-row.warning .connection-dot { background: var(--hot); }
+
+body.live-desk .face { background: var(--soft); }
+
+/* the whole window, not just the page body */
+html:has(> body.mother-shell), html:has(> body.stendig) { background: #fafaf7; }
+html:has(> body.live-desk), html:has(> body.sheet-black) { background: #0a0a0a; }

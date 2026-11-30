@@ -20,7 +20,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
-  window.ScoreRuns = function (el, { key = '', toast = (m) => alert(m), about = true, edit = false } = {}) {   // edit: the Scores page (name, notes, delete)
+  window.ScoreRuns = function (el, { key = '', toast = (m) => alert(m), about = true, edit = false, play = true } = {}) {   // play: false where the GO bar plays sequences   // edit: the Scores page (name, notes, delete)
     if (!document.getElementById('srn-css')) { const st = document.createElement('style'); st.id = 'srn-css'; st.textContent = css; document.head.appendChild(st); }
     const api = (body) => fetch('/api/scores' + (key ? '?k=' + encodeURIComponent(key) : ''), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
       .then((r) => r.json()).then((j) => { if (j.error) throw Error(j.error); return j; });
@@ -158,7 +158,7 @@
           ${edit && loaded ? '<button data-op="delseq">Delete</button>' : ''}${loaded ? '<button data-op="unload" title="Clear the loaded sequence">Clear</button>' : ''}</div>
         ${edit ? `<div class="srn-notes"><input data-seq-title placeholder="Sequence name" value="${esc(edits.title ?? loaded?.title ?? '')}"><textarea data-seq-notes rows="5" placeholder="Notes for the team: what the sequence is for, what participants are told before they enter, how the voices differ, care and safety, what to watch for…">${esc(edits.notes ?? loaded?.notes ?? '')}</textarea></div>`
           : loaded?.notes ? `<details class="srn-notes" open><summary>Notes</summary><div>${esc(loaded.notes).replace(/\n/g, '<br>')}</div></details>` : ''}`;
-      el.innerHTML = `<div class="srn">${edit ? library(d) : ''}${seqBar}${playBox}${!edit && about && d.scores[0] ? `<p class="srn-state" style="margin:0">${esc(d.scores.map((s) => s.title + ': ' + s.about).join(' '))} Choose a score for each phone (or none). Solo scores run on each phone on their own; group scores (Conversation) give each phone a role.</p>` : ''}
+      el.innerHTML = `<div class="srn">${edit ? library(d) : ''}${seqBar}${play ? playBox : ''}${!edit && about && d.scores[0] ? `<p class="srn-state" style="margin:0">${esc(d.scores.map((s) => s.title + ': ' + s.about).join(' '))} Choose a score for each phone (or none). Solo scores run on each phone on their own; group scores (Conversation) give each phone a role.</p>` : ''}
         ${phones.length ? phones.map((p) => row(p, d)).join('') : '<p class="srn-state">No phone is taking part yet: connect a phone and start its visit.</p>'}
         ${groupBoxes(d, phones)}
         ${idle.length || d.runs.length ? `<div class="srn-all">All phones: ${idle.length >= 1 ? `<button data-op="startall">▶ Start all (${idle.length} phone${idle.length > 1 ? 's' : ''} with a score set)</button>` : ''}${d.runs.length ? `<button data-op="hold" data-p="all">Hold all</button><button data-op="resume" data-p="all">Resume all</button><button data-op="stop" data-p="all">Stop all</button>` : ''}</div>` : ''}

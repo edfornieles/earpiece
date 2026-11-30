@@ -27,7 +27,7 @@
   const inControl = here === '/control';
   // Six sections. The section you are in lists its pages underneath.
   const sections = [
-    ['Perform', [['/stage', 'Live desk'], ['/control', 'Full desk'], ['/talk', 'Talk (phone)'], ['/session', 'Brief & notes'], ['/debrief', 'Debrief']]],
+    ['Perform', [['/control', 'Live desk'], ['/stage', 'Show view'], ['/talk', 'Talk (phone)'], ['/session', 'Brief & notes'], ['/debrief', 'Debrief']]],
     ['Scores', [['/programs', 'Sequences'], ['/score-library', 'Score library']]],
     ['Room', [['/room', 'Room']]],
     ['Setup', [['/phones', 'Phones'], ['/screens', 'Screens'], ['/people', 'Registrations'], ['/signups', 'Sign-ups']]],
@@ -36,6 +36,7 @@
   ];
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/studio.css';
   document.head.appendChild(css); document.body.classList.add('mother-shell');
+  const theme = document.createElement('link'); theme.rel = 'stylesheet'; theme.href = '/stendig.css'; document.head.appendChild(theme);   // the Stendig look, last so it wins
   const bar = document.createElement('nav');
   bar.id = 'sitenav';
   const link = (href, label, cls = '') => {

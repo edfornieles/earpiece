@@ -243,6 +243,7 @@
 </header>
 <main>
   <section>
+    <div id="showbar"></div>
     <div id="standbybar"><b>Standby — nothing is being recorded.</b> Prepare the next session: give it a name, notes and documents, add people and arrivals. Cameras show live; phones can connect and you can talk to them to test, but nobody starts until you press <b>Start session</b>.</div>
     <div id="audio-status" role="status"><span id="audio-label">Desk sound is off. Enable it to listen to participants.</span><button id="enable-sound">Enable sound</button><button id="enable-mic">Enable microphone</button></div>
     <div id="program-live" hidden></div><p id="program-run-error" class="hint" role="status" hidden></p>
@@ -326,7 +327,7 @@
 <div id="toast"></div>
 
 
-<script src="audio.js"></script><script src="score-runs.js"></script>
+<script src="audio.js"></script><script src="score-runs.js"></script><script src="show-bar.js"></script>
 <script>
 const KEY = new URLSearchParams(location.search).get('k');
 const $ = (id) => document.getElementById(id);
@@ -626,7 +627,7 @@ function connect() {
       return;
     }
     const m = JSON.parse(e.data);
-    if (m.type === 'score') scorePanel.paint(m);
+    if (m.type === 'score') { scorePanel.paint(m); showBar.paint(m); }
     if(m.type==='program'){programView=m.run;for(const p of people.values())paintState(p);}
     if (m.type === 'phonesChanged') { MAX = m.maxPhones; renderGrid(lastList); renderFolk(); renderArrivals(); }
     if (m.type === 'participants') { renderGrid(m.list); renderFolk(); renderArrivals(); }
@@ -918,7 +919,9 @@ document.addEventListener('click', (e) => {
 // Automatic scores (Describing and the ones that follow): pick one, set it up, run it. Settings marked live can be
 // changed while it runs (e.g. Describing's projection tone).
 // Automatic scores, one run per phone (score-runs.js)
-const scorePanel = typeof ScoreRuns === 'function' ? ScoreRuns($('sc-runs'), { key: KEY, toast, about: false }) : { paint() {} };
+const scorePanel = typeof ScoreRuns === 'function' ? ScoreRuns($('sc-runs'), { key: KEY, toast, about: false, play: false }) : { paint() {} };
+// The GO bar at the top: plays sequences cue by cue (space stays push-to-talk here).
+const showBar = typeof ShowBar === 'function' && $('showbar') ? ShowBar($('showbar'), { key: KEY, toast, spaceKey: false }) : { paint() {} };
 
 // The typed line goes to the headphones (every phone), the room speakers, or both; remembered on this computer.
 let speakTo = 'phones'; try { speakTo = localStorage.getItem('mother-speak-to') || 'phones'; } catch {}

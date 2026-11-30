@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scores — Mother</title><link rel="stylesheet" href="setup.css"><link rel="stylesheet" href="programs.css">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sequences — Mother</title><link rel="stylesheet" href="setup.css"><link rel="stylesheet" href="programs.css">
 <style>
 .sc-lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-bottom:34px}
 .sc-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;display:flex;flex-direction:column;gap:10px}
@@ -40,11 +40,9 @@ details.scripted[open]>summary{margin-bottom:18px}
 @media (max-width:1150px){.seq-layout{grid-template-columns:minmax(0,1fr)}#seq-list{flex-direction:row;flex-wrap:wrap}#seq-list .seq-item,#seq-list .seq-new{width:auto;flex:0 1 240px}}
 @media (max-width:700px){.sc-lib{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
-<header class="pagehead"><div><div class="eyebrow">Workspace</div><h1>Scores</h1><p>The scores Mother can run, and the sequences you build from them: what each phone does, in which voice, with which settings. Sequences are run from the live desk.</p></div></header>
+<header class="pagehead"><div><div class="eyebrow">Workspace</div><h1>Sequences</h1><p>What each phone does, step by step: which score, which role, voice and settings. Sequences are run from the live desk.</p></div><a class="button" id="to-lib" href="/score-library">Score library →</a></header>
 <main>
 <div id="running" class="panel" hidden><b>A score is running on the live desk.</b> <span class="hint">Changes here don't affect it; edit a sequence, save, and load it on the desk next time.</span></div>
-<div class="eyebrow">Score library</div>
-<section id="lib" class="sc-lib"><p class="hint">Loading…</p></section>
 <div class="eyebrow" id="sequences">Sequences</div>
 <section class="seq-layout"><aside id="seq-list"></aside><div class="panel" id="seq-edit"></div></section>
 <details class="scripted"><summary>Scripted scores (older editor: write a score in scenes and roles)</summary>

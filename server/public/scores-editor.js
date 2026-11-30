@@ -41,6 +41,7 @@
 
   // ---- library ----
   function renderLibrary() {
+    if (!$('lib')) return;   // the library has its own page now (score-library.html)
     $('lib').innerHTML = S.scores.map((sc) => {
       const who = sc.roles ? sc.roles.map((r) => `${r.min === r.max ? r.min : `${r.min}–${r.max}`} ${esc(r.label)}`).join(' · ') : 'One person per phone; each phone runs its own copy';
       return `<article class="sc-card"><div class="sc-kind">${sc.roles ? 'Group score' : 'Solo score'}</div><h2>${esc(sc.title)}</h2><p>${esc(sc.about)}</p>
@@ -160,6 +161,9 @@
   Promise.all([q('/api/scores'), q('/api/sequences')]).then(([a, b]) => {
     S = a; S.voices ||= []; seqs = b.sequences || [];
     renderLibrary(); renderList();
+    if ($('to-lib')) $('to-lib').href = '/score-library' + (key ? '?k=' + encodeURIComponent(key) : '');
+    const fresh = new URLSearchParams(location.search).get('new');   // from the library: "New sequence with …"
+    if (fresh && scoreById(fresh)) { useScore(fresh); history.replaceState(null, '', location.pathname + (key ? '?k=' + encodeURIComponent(key) : '')); return; }
     if (seqs.length) { cur = fromSaved(seqs.slice().sort((x, y) => y.updated.localeCompare(x.updated))[0]); renderList(); }
     renderEditor();
     if (S.runs?.length) $('running').hidden = false;

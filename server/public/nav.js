@@ -27,8 +27,8 @@
   const inControl = here === '/control';
   // Six sections. The section you are in lists its pages underneath.
   const sections = [
-    ['Perform', [['/control', 'Live desk'], ['/talk', 'Talk (phone)'], ['/session', 'Brief & notes'], ['/debrief', 'Debrief']]],
-    ['Scores', [['/programs', 'Scores']]],
+    ['Perform', [['/stage', 'Live desk'], ['/control', 'Full desk'], ['/talk', 'Talk (phone)'], ['/session', 'Brief & notes'], ['/debrief', 'Debrief']]],
+    ['Scores', [['/programs', 'Sequences'], ['/score-library', 'Score library']]],
     ['Room', [['/room', 'Room']]],
     ['Setup', [['/phones', 'Phones'], ['/screens', 'Screens'], ['/people', 'Registrations'], ['/signups', 'Sign-ups']]],
     ['Archive', [['/library', 'Library'], ['/film', 'Films'], ['/files', 'Files'], ['/trash', 'Trash']]],

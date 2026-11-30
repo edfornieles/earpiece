@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Score library — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+.lib-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}
+.lib-filter button{padding:6px 14px;font-size:13px;border-radius:20px}
+.lib-filter button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.theme{margin:0 0 34px}
+.theme h2{font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:500;margin:0 0 4px}
+.theme>p{color:var(--dim);font-size:14px;margin:0 0 14px;max-width:720px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.card h3{margin:0;font-size:19px;font-weight:500;letter-spacing:-.01em;color:var(--fg);text-transform:none}
+.card p{margin:0;font-size:14px;line-height:1.55}
+.facts{display:flex;flex-wrap:wrap;gap:6px}
+.fact{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:3px 10px;color:var(--dim)}
+.fact.prop{border-style:dashed}.fact.live{color:var(--hot)}
+.card details{font-size:13px;color:var(--dim)}.card summary{cursor:pointer}
+.card details ul{margin:8px 0 0;padding-left:18px}
+.card .go{margin-top:auto;align-self:flex-start}
+@media (max-width:700px){.cards{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Workspace</div><h1>Score library</h1><p>Every score Mother can run, grouped by what it explores. Start a sequence from any of them.</p></div></header>
+<main>
+  <div id="filter" class="lib-filter" role="group" aria-label="People"></div>
+  <div id="lib"><p class="hint">Loading…</p></div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+(() => {
+  const KEY = new URLSearchParams(location.search).get('k') || '';
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const ABOUT = {
+    'Being watched': 'One person is looked at, described or studied; the others become the eyes, or the objects.',
+    'Power & control': 'Who leads, who follows, who is above, who is left out.',
+    'Care & trust': 'Touch, dependence and looking after someone, from tender to forceful.',
+    'Talk & action': 'Conversation steered from outside, and synchronised action.',
+  };
+  const ORDER = ['Being watched', 'Power & control', 'Care & trust', 'Talk & action'];
+  let scores = [], want = 0;
+  const range = (sc) => sc.roles ? [sc.roles.reduce((a, r) => a + (r.min || 0), 0), sc.roles.reduce((a, r) => a + (r.max ?? 1), 0)] : [1, 16];
+  function paint() {
+    const counts = [0, 2, 3, 4];
+    document.getElementById('filter').innerHTML = counts.map((n) => `<button class="${want === n ? 'on' : ''}" data-n="${n}">${n ? n + ' people' : 'Any number'}</button>`).join('');
+    const fits = scores.filter((s) => { if (!want) return true; const [a, b] = range(s); return want >= a && want <= b; });
+    const themes = [...new Set([...ORDER, ...fits.map((s) => s.theme)])].filter((t) => fits.some((s) => s.theme === t));
+    document.getElementById('lib').innerHTML = themes.map((t) => `<section class="theme"><h2>${esc(t)}</h2><p>${esc(ABOUT[t] || '')}</p><div class="cards">${fits.filter((s) => s.theme === t).map((sc) => {
+      const [a, b] = range(sc), who = sc.roles ? `${a === b ? a : `${a}–${b}`} people` : 'any number, one each';
+      const facts = [`<span class="fact">${who}</span>`, sc.roles ? '<span class="fact">group</span>' : '<span class="fact">solo</span>',
+        sc.listens && sc.roles ? '<span class="fact live" title="Mother listens: start the session and the visits first">needs the session started</span>' : '<span class="fact">runs any time</span>',
+        ...(sc.props || []).map((p) => `<span class="fact prop">${esc(p)}</span>`)].join('');
+      const roles = sc.roles ? `<details><summary>Roles</summary><ul>${sc.roles.map((r) => `<li>${esc(r.label)}: ${r.min === r.max ? r.min : `${r.min}–${r.max}`}</li>`).join('')}</ul></details>` : '';
+      const settings = `<details><summary>Settings</summary><ul>${sc.params.map((p) => `<li>${esc(p.label)}${p.live ? ' (can change while it runs)' : ''}</li>`).join('')}</ul></details>`;
+      return `<article class="card"><h3>${esc(sc.title)}</h3><p>${esc(sc.about)}</p><div class="facts">${facts}</div>${roles}${settings}<a class="button go" href="/programs?k=${encodeURIComponent(KEY)}&new=${encodeURIComponent(sc.id)}">New sequence with ${esc(sc.title)}</a></article>`;
+    }).join('')}</div></section>`).join('') || '<p class="hint">No score fits that number of people.</p>';
+  }
+  document.getElementById('filter').onclick = (e) => { const b = e.target.closest('button'); if (b) { want = Number(b.dataset.n); paint(); } };
+  fetch('/api/scores' + (KEY ? '?k=' + encodeURIComponent(KEY) : '')).then((r) => r.json()).then((d) => { scores = d.scores || []; paint(); })
+    .catch((e) => { document.getElementById('lib').innerHTML = `<p class="hint">Could not load scores: ${esc(e.message)}</p>`; });
+})();
+</script>
+<script src="nav.js"></script></body></html>

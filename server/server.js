@@ -861,6 +861,11 @@ const server = http.createServer(async (req, res) => {
   }
   if (p.startsWith('/cam/')) {
     if (!mon) { res.writeHead(403); return res.end(); }
+    if (/^\/cam\/[\w-]+\.jpg$/.test(p)) {   // the latest picture only (the live desk refreshes these, instead of holding a stream per camera)
+      const cam = cameras.find((c) => c.id === p.slice(5, -4));
+      if (!cam?.frame) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'content-length': cam.frame.length }); return res.end(cam.frame);
+    }
     const cam = cameras.find((c) => c.id === p.slice(5).replace('.mjpg', ''));
     if (!cam) { res.writeHead(404); return res.end(); }
     if (who.remote) { remoteStreams.set(res, !!who.owner); res.on('close', () => remoteStreams.delete(res)); }
@@ -1499,6 +1504,8 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/' || p === '/p') p = '/phone.html';
   if (p === '/control') p = '/control.html';
+  if (p === '/stage') p = '/stage.html';
+  if (p === '/score-library') p = '/score-library.html';
   if (p === '/talk') p = '/talk.html';
   if (p === '/team') p = '/team.html';
   if (p === '/debrief') p = '/debrief.html';

@@ -7,4 +7,7 @@ module.exports = [
   require('./stopstart'),
   require('./everyone'),
   require('./blind'),
+  require('./feeder'),
+  require('./holding'),
+  require('./crawl'),
 ];

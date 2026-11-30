@@ -246,12 +246,9 @@
     <div id="standbybar"><b>Standby — nothing is being recorded.</b> Prepare the next session: give it a name, notes and documents, add people and arrivals. Cameras show live; phones can connect and you can talk to them to test, but nobody starts until you press <b>Start session</b>.</div>
     <div id="audio-status" role="status"><span id="audio-label">Desk sound is off. Enable it to listen to participants.</span><button id="enable-sound">Enable sound</button><button id="enable-mic">Enable microphone</button></div>
     <div id="program-live" hidden></div><p id="program-run-error" class="hint" role="status" hidden></p>
-    <div id="scorepanel" class="describing" title="Scores Mother runs by itself in the space. Pick one, set it up, start it.">
-      <span class="cs-label">Score</span>
-      <select id="sc-pick"></select><span id="sc-params" class="sc-params"></span>
-      <button id="sc-start">Start</button><button id="sc-hold" hidden>Hold</button><button id="sc-next" hidden title="Jump to the next movement">Next movement ›</button><button id="sc-stop" hidden>Stop</button>
-      <span id="sc-status" class="hint"></span>
-      <div class="ds-bar" id="sc-bar"><i id="sc-fill"></i></div>
+    <div id="scorepanel" class="describing" title="Scores Mother runs by itself in the space. Each phone runs its own, with its own settings and voice.">
+      <span class="cs-label">Scores</span>
+      <div id="sc-runs" style="flex-basis:100%"></div>
     </div>
     <div id="desk-room" class="desk-room">
       <div class="dr-head"><h2>Room</h2><span class="hint">plan · close-up · cameras · mics</span><span id="dr-state" class="hint"></span><a id="dr-open" target="earpiece_pages">Open Room ↗</a></div>
@@ -329,7 +326,7 @@
 <div id="toast"></div>
 
 
-<script src="audio.js"></script>
+<script src="audio.js"></script><script src="score-runs.js"></script>
 <script>
 const KEY = new URLSearchParams(location.search).get('k');
 const $ = (id) => document.getElementById(id);
@@ -629,7 +626,7 @@ function connect() {
       return;
     }
     const m = JSON.parse(e.data);
-    if (m.type === 'score') paintScore(m);
+    if (m.type === 'score') scorePanel.paint(m);
     if(m.type==='program'){programView=m.run;for(const p of people.values())paintState(p);}
     if (m.type === 'phonesChanged') { MAX = m.maxPhones; renderGrid(lastList); renderFolk(); renderArrivals(); }
     if (m.type === 'participants') { renderGrid(m.list); renderFolk(); renderArrivals(); }
@@ -920,37 +917,8 @@ document.addEventListener('click', (e) => {
 });
 // Automatic scores (Describing and the ones that follow): pick one, set it up, run it. Settings marked live can be
 // changed while it runs (e.g. Describing's projection tone).
-let scores = [], scoreNow = null;
-const scoreApi = (body) => fetch(`/api/scores${KEY ? '?k=' + encodeURIComponent(KEY) : ''}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
-  .then((r) => r.json()).then((j) => { if (j.error) throw Error(j.error); return j; });
-function scoreParams(sc, values, running) {
-  $('sc-params').innerHTML = (sc?.params || []).map((p) => `<label>${esc(p.label)} <select data-k="${p.key}" ${running && !p.live ? 'disabled' : ''}>${p.options.map((o) => `<option value="${o.value}" ${String(values?.[p.key] ?? p.default) === String(o.value) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select></label>`).join('');
-}
-function paintScore(d) {
-  scores = d.scores || scores; const on = !!d.running; scoreNow = on ? d : null;
-  if (!$('sc-pick').options.length) $('sc-pick').innerHTML = scores.map((s) => `<option value="${s.id}">${esc(s.title)}</option>`).join('');
-  if (on) $('sc-pick').value = d.id;
-  $('sc-pick').disabled = on; $('sc-start').hidden = on; for (const id of ['sc-hold', 'sc-next', 'sc-stop']) $(id).hidden = !on;
-  $('sc-hold').textContent = d.held ? 'Resume' : 'Hold';
-  const sc = scores.find((s) => s.id === $('sc-pick').value);
-  if (!document.activeElement?.closest?.('#sc-params')) scoreParams(sc, on ? d.params : null, on);
-  $('sc-fill').style.width = (on ? d.progress : 0) + '%';
-  $('sc-bar').querySelectorAll('span').forEach((x) => x.remove());
-  for (const m of (on ? d.movements : []).slice(0, -1)) { const t = document.createElement('span'); t.style.left = m.until * 100 + '%'; $('sc-bar').appendChild(t); }
-  const mmss = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  $('sc-status').textContent = on ? `${d.held ? 'Held · ' : ''}${d.movement} · ${mmss(d.elapsed)} of ${d.minutes}:00 · ` + (d.phones || []).map((p) => `phone ${p.id}: “${(p.last || '…').slice(0, 70)}${p.last.length > 70 ? '…' : ''}”`).join(' · ')
-    : (sc?.about || '');
-  const L = d.lending; if (L) $('sc-status').textContent += `  ·  Cameras that turn: ${L.movable.join(', ') || 'none'}` + (L.loans.length ? ' — ' + L.loans.map((l) => `${l.camera} following phone ${l.phone} (${l.reason === 'lost' ? 'looking for them' : 'close-up'}, ${l.secs} s${l.sees ? ', sees them' : ''})`).join('; ') : '');
-}
-const scoreValues = () => Object.fromEntries([...$('sc-params').querySelectorAll('select')].map((x) => [x.dataset.k, x.value]));
-$('sc-pick').onchange = () => paintScore({ running: false, scores });
-$('sc-params').onchange = () => { if (scoreNow) scoreApi({ op: 'set', params: scoreValues() }).then(paintScore).catch((e) => toast(e.message)); };
-$('sc-start').onclick = () => scoreApi({ op: 'start', id: $('sc-pick').value, params: scoreValues() }).then(paintScore).catch((e) => toast(e.message));
-$('sc-hold').onclick = () => scoreApi({ op: scoreNow?.held ? 'resume' : 'hold' }).then(paintScore).catch((e) => toast(e.message));
-$('sc-next').onclick = () => scoreApi({ op: 'next' }).then(paintScore).catch((e) => toast(e.message));
-$('sc-stop').onclick = () => { if (confirm('Stop the automatic score?')) scoreApi({ op: 'stop' }).then(paintScore).catch((e) => toast(e.message)); };
-setInterval(() => { if (scoreNow) scoreApi().then(paintScore).catch(() => {}); }, 1000);
-scoreApi().then(paintScore).catch(() => {});
+// Automatic scores, one run per phone (score-runs.js)
+const scorePanel = typeof ScoreRuns === 'function' ? ScoreRuns($('sc-runs'), { key: KEY, toast, about: false }) : { paint() {} };
 
 // The typed line goes to the headphones (every phone), the room speakers, or both; remembered on this computer.
 let speakTo = 'phones'; try { speakTo = localStorage.getItem('mother-speak-to') || 'phones'; } catch {}

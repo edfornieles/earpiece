@@ -397,6 +397,8 @@ const debrief = require('./debrief');
 // Protocols (protocols.js): the session's caregiver voice and the actions it deploys, one running at a time.
 const { ProtocolStore, motherPrompt: protocolPrompt } = require('./protocols');
 const protocolStore = new ProtocolStore(path.join(__dirname, 'protocols.json'));
+const { SequenceStore } = require('./sequences');
+const sequenceStore = new SequenceStore(path.join(__dirname, 'sequences.json'));
 // Sign-ups and the schedule (signups.js): the public sign-up page, the team's schedule, and each person's
 // private booking page. Emails go through the same Gmail sender as the team welcome.
 const { Signups, EXPERIENCE, LEVELS, emails: signupEmails, when: slotWhen } = require('./signups');
@@ -905,17 +907,39 @@ const server = http.createServer(async (req, res) => {
         return json(res, { ok: true, lending: cameraLending.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
-    if (p === '/api/scores' && req.method === 'POST') {   // {op:'start', id, params} | {op:'set', params} | hold | resume | next | stop
+    if (p === '/api/sequences') {   // GET: the saved sequences | POST {op:'save', sequence} | {op:'delete', id}
+      if (req.method !== 'POST') return json(res, { sequences: sequenceStore.list() });
+      try {
+        const d = await readBody(req, 100e3);
+        let out = {};
+        if (d.op === 'save') { const seq = sequenceStore.save(d.sequence || {}, { scores: scoreRunner.list(), voices: ai.VOICES.map((v) => v.name) }); out = { saved: seq }; logWho('sequence_saved', { ...whoLabel(who), title: seq.title }); }
+        else if (d.op === 'delete') logWho('sequence_deleted', { ...whoLabel(who), title: sequenceStore.remove(String(d.id || '')).title });
+        else throw Error('Choose save or delete.');
+        return json(res, { ok: true, ...out, sequences: sequenceStore.list() });
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
+    if (p === '/api/scores' && req.method === 'POST') {   // {op:'start', id, params, phones?, voice?} | {op:'set', phone?, params, voice?} | {op: hold|resume|next|stop, phone?}  (no phone = every run)
       try {
         const d = await readBody(req, 10e3);
+        const phoneIds = (list) => list.map(Number).filter((n) => describingPhones().includes(n));
+        const setVoice = (ids, voice) => {   // a run's voice is that phone's Mother voice
+          if (!voice || !ai.VOICES.some((v) => v.name === voice)) return;
+          for (const id of ids) settings.voices[id] = voice;
+          saveSettings(); for (const t of sessions.values()) state(t);
+        };
         if (d.op === 'start') {
-          if (!describingPhones().length) throw Error('No phone is taking part: connect a phone and start its visit.');
-          for (const id of describingPhones()) { const s = sessions.get(id); s.mode = 'off'; stopAi(s, 'automatic score started'); state(s); }   // the score speaks; Mother doesn't converse
-          scoreRunner.start(String(d.id || ''), d.params || {});
-        } else if (d.op === 'set') scoreRunner.set(d.params || {});
-        else if (['hold', 'resume', 'next', 'stop'].includes(d.op)) scoreRunner[d.op]();
+          const ids = Array.isArray(d.phones) ? phoneIds(d.phones) : describingPhones();
+          if (!ids.length) throw Error(Array.isArray(d.phones) ? `Phone ${d.phones.join(', ')} is not taking part: connect it and start its visit.` : 'No phone is taking part: connect a phone and start its visit.');
+          setVoice(ids, d.voice);
+          for (const id of ids) { const s = sessions.get(id); s.mode = 'off'; stopAi(s, 'automatic score started'); state(s); }   // the score speaks; Mother doesn't converse
+          scoreRunner.start(String(d.id || ''), d.params || {}, ids);
+        } else if (d.op === 'set') {
+          if (d.params) scoreRunner.set(d.phone, d.params);
+          if (d.voice) setVoice(d.phone == null || d.phone === 'all' ? scoreRunner.runs.size ? [...scoreRunner.runs.keys()] : describingPhones() : [Number(d.phone)], d.voice);
+          scoreRunner.h.changed();
+        } else if (['hold', 'resume', 'next', 'stop'].includes(d.op)) scoreRunner[d.op](d.phone);
         else throw Error('Choose start, set, hold, resume, next or stop.');
-        logWho('score_' + d.op, { ...whoLabel(who), score: d.id || scoreRunner.score?.id, params: d.params });
+        logWho('score_' + d.op, { ...whoLabel(who), score: d.id, phone: d.phone ?? d.phones ?? 'all', params: d.params, voice: d.voice });
         return json(res, { ok: true, ...scoreRunner.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
@@ -1461,7 +1485,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/talk') p = '/talk.html';
   if (p === '/team') p = '/team.html';
   if (p === '/debrief') p = '/debrief.html';
-  if (p === '/protocols') p = '/protocols.html';
+  if (p === '/protocols') { res.writeHead(302, { location: '/programs' + (u.search || '') }); return res.end(); }   // Protocols folded into Scores
   if (p === '/signups') p = '/signups.html';
   if (p === '/library') p = '/library.html';
   if (p === '/film') p = '/film.html';
@@ -2045,6 +2069,9 @@ const scoreRunner = new ScoreRunner({
     s.lastActivity = Date.now();
     say(s, text, turn, u);
   },
+  voice: (id) => voiceOf(id),
+  voices: () => ai.VOICES.map((v) => v.name),
+  slots: () => MAX_PHONES,
   log: (type, data) => logEvent(type, data),
   changed: () => toControls({ type: 'score', ...scoreRunner.status(), lending: cameraLending.status() }),
 });

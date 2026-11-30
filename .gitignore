@@ -47,3 +47,5 @@ server/debrief-guide.txt
 server/welcome-email.txt
 # Protocols library and caregiver voice definitions (edited on the Protocols page)
 server/protocols.json
+server/sequences.json
+server/sequences.json.tmp

@@ -70,6 +70,8 @@ What you have already said to them (do not repeat):
 ${ctx.said || '(nothing yet)'}`;
     return { system, user, fast: physical, maxTokens: physical ? 40 : 80 };
   },
+  // What sort of line this was, for the desk's feed.
+  kindOf: (ctx) => ctx.movement.name === 'physical' ? 'Physical' : ctx.inMovement % 2 === 1 ? 'Physical' : `Projection · ${(TONES.find((t) => t.value === Number(ctx.params.tone)) || TONES[2]).label}`,
   ending: (params) => ENDINGS[Number(params.tone)] || ENDINGS[3],
   // Clean a line before it is spoken; null = say nothing this time.
   finish(text, ctx) {

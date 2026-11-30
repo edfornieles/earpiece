@@ -36,7 +36,9 @@ function inputArgs(url, preview) {
       ? ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=8']
       : ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=16000'];
   }
-  const a = ['-fflags', '+genpts'];
+  // The live preview reads with no input buffering (~0.75 s less delay than ffmpeg's default); recording keeps the
+  // default, which is steadier for files.
+  const a = preview ? ['-fflags', '+genpts+nobuffer', '-flags', 'low_delay', '-probesize', '32768', '-analyzeduration', '0'] : ['-fflags', '+genpts'];
   if (url.startsWith('rtsp')) a.push('-rtsp_transport', 'tcp', '-timeout', '10000000');
   return [...a, '-i', url];
 }

@@ -11,7 +11,7 @@ class CaptureProcessor extends AudioWorkletProcessor {
 registerProcessor('capture', CaptureProcessor);
 
 // Plays incoming chunks with a small jitter buffer.
-// Waits for ~80 ms before starting, re-buffers after a gap, drops audio if it falls >400 ms behind.
+// Waits for ~80 ms before starting, re-buffers after a gap, catches up in pauses when >400 ms behind, drops audio only past +0.9 s.
 class PlaybackProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -27,7 +27,15 @@ class PlaybackProcessor extends AudioWorkletProcessor {
       if (d === 'flush') { this.queue = []; this.offset = 0; this.buffered = 0; this.playing = false; return; }
       this.queue.push(d);
       this.buffered += d.length;
-      while (this.buffered > this.max && this.queue.length > 1) {
+      // Behind (a network hiccup, or live talk): catch up in the pauses between words, so no words are cut;
+      // only if still far behind (max + 0.9 s) drop the oldest audio outright.
+      if (this.buffered > this.max) {
+        for (let i = this.queue.length - 2; i >= 1 && this.buffered > this.max; i--) {   // never the one playing or the newest
+          const q = this.queue[i]; let s = 0; for (let j = 0; j < q.length; j++) s += q[j] * q[j];
+          if (Math.sqrt(s / Math.max(1, q.length)) < 0.015) { this.queue.splice(i, 1); this.buffered -= q.length; }
+        }
+      }
+      while (this.buffered > this.max + sampleRate * 0.9 && this.queue.length > 1) {
         const q = this.queue.shift();
         this.buffered -= q.length - this.offset;
         this.offset = 0;

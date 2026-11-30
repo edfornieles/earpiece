@@ -90,6 +90,8 @@ class AudioService : Service() {
     private var micThread: Thread? = null
     private var playThread: Thread? = null
     private val playQueue = LinkedBlockingDeque<ShortArray>()
+    // A chunk with no speech in it (a pause between words): safe to skip when catching up.
+    private fun quiet(c: ShortArray): Boolean { var sum = 0.0; for (v in c) sum += (v * v).toDouble(); return sqrt(sum / maxOf(1, c.size)) < 500 }
     @Volatile private var buffering = true
     @Volatile private var lastArrival = 0L
     @Volatile private var flushNow = false
@@ -247,9 +249,19 @@ class AudioService : Service() {
                         .put("playLevel", playLevel.toDouble()).put("jitterMs", jitterMs).toString())
                 }
                 // Never fall behind: whatever waits in the queue is delay. The server sends speech only ~0.3 s ahead,
-                // so anything past the jitter buffer + 0.35 s is a backlog (live talk piles one up): skip ahead to now.
+                // so anything past the jitter buffer + 0.35 s is a backlog (a Wi-Fi hiccup, or live talk). Catch up in
+                // the pauses between words (drop quiet chunks), so no words are cut; only if it is still far behind
+                // (jitter + 0.9 s) drop the oldest audio outright.
                 var queued = playQueue.sumOf { it.size }
-                while (queued > WIRE_RATE * (jitterMs + 350) / 1000 && playQueue.size > 1) {
+                val soft = WIRE_RATE * (jitterMs + 350) / 1000
+                if (queued > soft) {
+                    val it = playQueue.iterator()
+                    while (queued > soft && it.hasNext()) {
+                        val c = it.next()
+                        if (c !== s && quiet(c)) { it.remove(); queued -= c.size }
+                    }
+                }
+                while (queued > WIRE_RATE * (jitterMs + 900) / 1000 && playQueue.size > 1) {
                     val dropped = playQueue.pollFirst() ?: break
                     queued -= dropped.size
                 }

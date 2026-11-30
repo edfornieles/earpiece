@@ -377,6 +377,9 @@ function person(id) {
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
 // ---- cameras ----
+// Camera thumbnails are single pictures refreshed every second (/cam/<id>.jpg). A live stream per camera would use up
+// the browser's ~6 connections to this site, and the desk's own requests (and the next page load) would queue behind
+// them. The enlarged view, and the camera-control picture, still stream.
 function renderCams(list) {
   const box = $('cams');
   for (const c of list) {
@@ -384,18 +387,27 @@ function renderCams(list) {
     if (!el) {
       el = document.createElement('div'); el.className = 'cam'; el.dataset.id = c.id;
       el.innerHTML = `<img alt=""><div class="off">connecting…</div><div class="tag"></div>`;
-      el.querySelector('img').src = `/cam/${c.id}.mjpg?k=${KEY}`;
       el.onclick = () => { $('zoom').querySelector('img').src = `/cam/${c.id}.mjpg?k=${KEY}`; $('zoom').style.display = 'flex'; };
       box.appendChild(el);
     }
+    el.dataset.live = c.live ? '1' : '';
     el.querySelector('.tag').innerHTML = esc(c.name) + (c.recording ? '<b>● REC</b>' : '<b style="color:var(--dim)">not recording</b>');
     el.querySelector('.off').style.display = c.live ? 'none' : 'flex';
-    if (!c.live) {   // reconnect the picture if the feed stalled
-      el.querySelector('.off').textContent = 'no picture — reconnecting…';
-      const img = el.querySelector('img'); if (!el.retry || Date.now() - el.retry > 5000) { el.retry = Date.now(); img.src = `/cam/${c.id}.mjpg?k=${KEY}&r=${el.retry}`; }
-    }
+    if (!c.live) el.querySelector('.off').textContent = 'no picture — reconnecting…';
+  }
+  refreshCams();
+}
+function refreshCams() {
+  if (document.hidden) return;
+  for (const el of $('cams').querySelectorAll('.cam[data-id]')) {
+    if (!el.dataset.live) continue;
+    const img = el.querySelector('img'); if (img.dataset.busy) continue;
+    const next = new Image(); img.dataset.busy = '1';
+    next.onload = () => { img.src = next.src; delete img.dataset.busy; }; next.onerror = () => { delete img.dataset.busy; };
+    next.src = `/cam/${encodeURIComponent(el.dataset.id)}.jpg?k=${encodeURIComponent(KEY)}&t=${Date.now()}`;
   }
 }
+setInterval(refreshCams, 1000);
 // ---- room microphones ----
 function renderRoom(r) {
   const box = $('room');

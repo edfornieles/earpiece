@@ -93,3 +93,60 @@ body.live-desk .face { background: var(--soft); }
 /* the whole window, not just the page body */
 html:has(> body.mother-shell), html:has(> body.stendig) { background: #fafaf7; }
 html:has(> body.live-desk), html:has(> body.sheet-black) { background: #0a0a0a; }
+
+/* ---------- the live desk: a performance layout ----------
+   One screen: GO on top; participants (talk pads, phones, their scores) on the left; the room (cameras, plan,
+   what Mother sees) on the right, staying in view; people and arrivals below. Sections are ruled sheets with
+   big headings rather than boxes inside boxes. Only layout and type change: every control is where its code expects. */
+body.live-desk > header { border-bottom: 2px solid var(--line); padding: 22px 28px 18px; }
+body.live-desk > header h1 { font-size: 40px; font-weight: 700; letter-spacing: -.055em; line-height: .9; }
+body.live-desk #stitle { font-size: 15px; color: var(--dim); }
+body.live-desk > main { padding: 0 28px 40px; }
+body.live-desk :is(.desk-room, .console, #scorepanel, #standbybar, #audio-status, #peoplebox) {
+  background: transparent; border: 0; border-top: 2px solid var(--line); padding: 16px 0 18px; margin: 0; }
+body.live-desk .console { overflow: visible; }
+body.live-desk .console-strip { padding: 0 0 14px; border-bottom: 1px solid var(--line); }
+body.live-desk .console .desk-workspace { border: 0; border-top: 1px solid var(--line); }
+/* section headings */
+body.live-desk .desk-heading { padding: 26px 0 10px; border-top: 2px solid var(--line); }
+body.live-desk :is(.desk-heading h2, .dr-head h2) { font-size: 34px; font-weight: 700; letter-spacing: -.05em; line-height: .95; }
+body.live-desk .desk-heading + .console { border-top: 0; padding-top: 4px; }
+body.live-desk #scorepanel > .cs-label { display: block; flex-basis: 100%; font-size: 34px; font-weight: 700; letter-spacing: -.05em; line-height: .95; color: var(--fg); text-transform: none; margin: 4px 0 10px; }
+body.live-desk .dr-head { margin-bottom: 14px; }
+/* small labels: bold, normal case, not grey capitals */
+body.live-desk :is(.cs-label, .dr-label, .dr-sees h3, .desk-room h3, .cs-subhead, .console .cs-label) { text-transform: none; letter-spacing: 0; font-weight: 700; color: var(--fg); font-size: 12px; }
+body.live-desk kbd { font-family: inherit; font-weight: 700; border: 1px solid var(--soft); color: var(--dim); }
+body.live-desk .console .seg { border: 1px solid var(--line); }
+body.live-desk .console .seg button.sel { background: var(--fg); color: var(--bg); }
+body.live-desk .padbtn small { color: var(--dim); }
+/* the status line: standby and desk sound side by side, compact */
+body.live-desk #standbybar { font-size: 13px; line-height: 1.45; }
+body.live-desk #audio-status { font-size: 13px; }
+@media (min-width: 1280px) {
+  body.live-desk main > section {
+    display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(380px, 1fr); column-gap: 32px; align-items: start;
+    grid-template-areas: "show show" "stand audio" "prog prog" "head room" "console room" "scores room" "people people"; }
+  body.live-desk #showbar { grid-area: show; }
+  body.live-desk #standbybar { grid-area: stand; }
+  body.live-desk #audio-status { grid-area: audio; align-self: stretch; }
+  body.live-desk #program-live { grid-area: prog; }
+  body.live-desk .desk-heading { grid-area: head; }
+  body.live-desk .console { grid-area: console; }
+  body.live-desk #scorepanel { grid-area: scores; margin-top: 26px; }
+  body.live-desk #desk-room { grid-area: room; padding-top: 26px; display: flex; flex-direction: column; }
+  /* in the side column the cameras come first, then the plan and what Mother sees */
+  body.live-desk #desk-room > .dr-head { order: 0; }
+  body.live-desk #desk-room > .dr-label { order: 1; margin-top: 0; }
+  body.live-desk #desk-room > #cams { order: 2; margin: 6px 0 18px; }
+  body.live-desk #desk-room > .dr-body { order: 3; }
+  body.live-desk #desk-room > #room { order: 4; }
+  body.live-desk #desk-room .dr-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body.live-desk #desk-room .dr-sees { grid-column: 1 / -1; }
+  body.live-desk #desk-room #cams { grid-template-columns: 1fr 1fr; gap: 6px; }
+  body.live-desk #peoplebox { grid-area: people; margin-top: 30px; }
+}
+
+body.live-desk #showbar .gob { border-bottom: 0; margin-bottom: 0; }
+body.live-desk #peoplebox h3 { font-size: 34px; font-weight: 700; letter-spacing: -.05em; line-height: .95; text-transform: none; color: var(--fg); margin: 6px 0 14px; }
+body.live-desk #peoplebox h3 + * { margin-top: 0; }
+body.live-desk #peoplebox h3 a { font-size: 13px; letter-spacing: 0; font-weight: 700; }

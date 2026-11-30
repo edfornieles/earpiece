@@ -105,7 +105,7 @@ class Run {
 class GroupRun {
   constructor(h, score, params, roles, done) {
     Object.assign(this, { h, score, params: { ...defaults(score), ...clean(score, params) }, roles, done, running: true, ending: false, held: false,
-      startedAt: Date.now(), heldAt: 0, heldFor: 0, skipTo: 0, lines: new Map(), heard: [], notes: [] });
+      startedAt: Date.now(), heldAt: 0, heldFor: 0, skipTo: 0, lines: new Map(), heard: [], notes: [], tags: new Map() });
     for (const p of Object.keys(roles)) this.lines.set(Number(p), []);
     this.h.log('score_start', { score: score.id, roles, params: this.params });
     const api = this.api();
@@ -135,6 +135,15 @@ class GroupRun {
         run.h.log('score_line', { score: run.score.id, phone: p, role: run.roles[p], kind, progress: Math.round(run.progress() * 100), text });
         run.h.speak(p, text, run.score.title); run.h.changed();
       },
+      // A tone in one earpiece (high = two pips, low = one soft tone); waits up to 8 s for the phone to be free.
+      tone: async (p, kind = 'high') => {
+        for (const until = Date.now() + 8000; run.running && Date.now() < until; await new Promise((r) => setTimeout(r, 250))) {
+          if (run.h.tone?.(p, kind)) { run.lines.get(p)?.push({ text: kind === 'low' ? '(low tone)' : '(beep)', kind: 'Tone', at: Date.now() }); run.h.changed(); return true; }
+        }
+        return false;
+      },
+      // A short label the desk shows next to a phone (e.g. "Leading"); '' clears it.
+      tag: (p, text) => { if (text) run.tags.set(p, text); else run.tags.delete(p); run.h.changed(); },
       note: (p, text) => { run.notes.push({ phone: p, text, at: Date.now() }); run.h.log('score_note', { score: run.score.id, phone: p, text }); run.h.changed(); },
     };
   }
@@ -157,7 +166,7 @@ class GroupRun {
   }
   status(phone) {
     const p = this.progress(), mine = this.lines.get(phone) || [], label = (r) => this.score.roles.find((x) => x.key === r)?.label || r;
-    return { phone, group: true, id: this.score.id, title: this.score.title, role: this.roles[phone], roleLabel: label(this.roles[phone]), held: this.held, ending: this.ending,
+    return { phone, group: true, tag: this.tags.get(phone) || '', id: this.score.id, title: this.score.title, role: this.roles[phone], roleLabel: label(this.roles[phone]), held: this.held, ending: this.ending,
       here: this.h.phones().includes(phone), voice: this.h.voice?.(phone) || '', params: this.params, minutes: this.minutes(), elapsed: Math.round(this.elapsed()),
       progress: Math.round(p * 100), movement: this.movement(Math.min(0.999, p)).label, movements: this.score.movements(this.params).map((m) => ({ label: m.label, until: m.until })),
       lines: mine.length, last: mine[mine.length - 1]?.text || '',

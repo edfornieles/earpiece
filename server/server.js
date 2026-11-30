@@ -948,7 +948,9 @@ const server = http.createServer(async (req, res) => {
           if (d.params) scoreRunner.set(d.phone, d.params);
           if (d.voice) setVoice(d.phone == null || d.phone === 'all' ? scoreRunner.runs.size ? [...scoreRunner.runs.keys()] : describingPhones() : [Number(d.phone)], d.voice);
           scoreRunner.h.changed();
-        } else if (['hold', 'resume', 'next', 'stop'].includes(d.op)) scoreRunner[d.op](d.phone);
+        } else if (d.op === 'tone') {   // test a score's beep on one phone: {op:'tone', phone, kind:'high'|'low'}
+          if (!toneTo(sessions.get(Number(d.phone)), d.kind === 'low' ? 'low' : 'high')) throw Error(`Phone ${d.phone} is not connected, or is speaking.`);
+        }        else if (['hold', 'resume', 'next', 'stop'].includes(d.op)) scoreRunner[d.op](d.phone);
         else throw Error('Choose start, set, hold, resume, next or stop.');
         logWho('score_' + d.op, { ...whoLabel(who), score: d.id, phone: d.phone ?? d.phones ?? 'all', params: d.params, voice: d.voice });
         return json(res, { ok: true, ...scoreRunner.status() });
@@ -1800,6 +1802,20 @@ const preRollFor = (s) => {
   // enough in hand to cover the speed shortfall over the line, and the longest recent pause in the voice
   return Math.min(8, Math.max(0.15, est * (1 - r), Math.min(2.5, ttsStall * 1.2)));
 };
+// A short tone straight into one phone's earpiece, down the same line as Mother's voice (so it plays in the
+// earbuds on every phone and is recorded). high: two bright pips; low: one soft lower tone. false = phone busy.
+function toneTo(s, kind = 'high') {
+  if (!s?.ws || s.speaking) return false;
+  const parts = kind === 'low' ? [[523, 0.32]] : [[1319, 0.11], [0, 0.07], [1319, 0.11]];
+  const bufs = parts.map(([f, secs]) => {
+    const n = Math.round(RATE * secs), b = Buffer.alloc(n * 2), fade = Math.round(RATE * 0.008);
+    for (let i = 0; i < n; i++) { const env = Math.min(1, i / fade, (n - i) / fade); b.writeInt16LE(f ? Math.round(Math.sin(2 * Math.PI * f * i / RATE) * 9000 * env) : 0, i * 2); }
+    return b;
+  });
+  s.turn++; s.pending = Buffer.concat(bufs); s.speaking = true; s.ttsDone = true; s.playU = ++U; s.playStarted = false; s.playT0 = 0;
+  logEvent('tone', { id: s.id, kind });
+  return true;
+}
 function say(s, text, turn, u) {
   s.speaking = true; s.ttsDone = false; s.vad.strict = true; s.playU = u; s.playStarted = false;
   s.abort = new AbortController();
@@ -2084,6 +2100,7 @@ const scoreRunner = new ScoreRunner({
   voice: (id) => voiceOf(id),
   voices: () => ai.VOICES.map((v) => v.name),
   slots: () => MAX_PHONES,
+  tone: (id, kind) => toneTo(sessions.get(id), kind),
   log: (type, data) => logEvent(type, data),
   changed: () => toControls({ type: 'score', ...scoreRunner.status(), lending: cameraLending.status() }),
 });

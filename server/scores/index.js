@@ -2,4 +2,5 @@
 module.exports = [
   require('./describing'),
   require('./conversation'),
+  require('./directors'),
 ];

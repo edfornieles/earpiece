@@ -1,28 +1,55 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Score library — Mother</title><link rel="stylesheet" href="setup.css">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Score library — Mother</title>
+<link rel="stylesheet" href="setup.css">
 <style>
-.lib-filter{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 26px}
-.lib-filter button{padding:6px 14px;font-size:13px;border-radius:20px}
-.lib-filter button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-.theme{margin:0 0 34px}
-.theme h2{font-size:13px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:500;margin:0 0 4px}
-.theme>p{color:var(--dim);font-size:14px;margin:0 0 14px;max-width:720px}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
-.card h3{margin:0;font-size:19px;font-weight:500;letter-spacing:-.01em;color:var(--fg);text-transform:none}
-.card p{margin:0;font-size:14px;line-height:1.55}
-.facts{display:flex;flex-wrap:wrap;gap:6px}
-.fact{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:3px 10px;color:var(--dim)}
-.fact.prop{border-style:dashed}.fact.live{color:var(--hot)}
-.card details{font-size:13px;color:var(--dim)}.card summary{cursor:pointer}
-.card details ul{margin:8px 0 0;padding-left:18px}
-.card .go{margin-top:auto;align-self:flex-start}
-@media (max-width:700px){.cards{grid-template-columns:minmax(0,1fr)}}
+/* After Massimo Vignelli's Stendig calendar (1966): Helvetica only, tight bold numbers on a strict grid,
+   sheets alternating black and white, no other colour. */
+.lib{--k:#0b0b0b;--w:#fafaf7;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:var(--k);background:var(--w)}
+.lib *{box-sizing:border-box}
+.top{padding:44px 44px 30px;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:end;border-bottom:2px solid var(--k)}
+.top h1{margin:0;font-weight:700;font-size:clamp(48px,7vw,112px);line-height:.86;letter-spacing:-.055em;color:var(--k)}
+.top p{margin:0 0 12px;font-size:15px;line-height:1.38;color:var(--k);max-width:40ch}
+.filter{display:flex;flex-wrap:wrap;gap:0;font-size:14px;font-weight:700}
+.filter button{all:unset;cursor:pointer;padding:6px 12px 6px 0;margin-right:12px;color:#9a9a95;border-bottom:2px solid transparent}
+.filter button.on{color:var(--k);border-bottom-color:var(--k)}
+.filter button:focus-visible{outline:2px solid var(--k);outline-offset:3px}
+.sheet{padding:40px 44px 50px}
+.sheet.white{background:var(--w);color:var(--k)}.sheet.black{background:var(--k);color:var(--w)}
+.head{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:end;margin-bottom:26px}
+.head h2{margin:0;font-weight:700;font-size:clamp(44px,6.4vw,104px);line-height:.86;letter-spacing:-.055em;color:inherit}
+.head p{margin:0;font-size:15px;line-height:1.38;max-width:40ch}.head b{display:block;margin-top:10px;font-size:15px}
+.black .head p,.black .facts dd,.black .more dd,.black .more p{color:#d9d9d3}
+.cells{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid currentColor}
+.cell{border-bottom:1px solid currentColor;border-right:1px solid currentColor;padding:14px 16px 18px;min-height:300px;display:flex;flex-direction:column}
+.cell:nth-child(3n of .cell){border-right:0}
+.num{font-weight:700;font-size:clamp(64px,8vw,128px);line-height:.8;letter-spacing:-.07em;margin:0 0 18px -.04em}
+.cell h3{margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.05;color:inherit;text-transform:none}
+.cell p{margin:0 0 16px;font-size:15.5px;line-height:1.38;letter-spacing:-.008em;max-width:30ch;color:inherit}
+.facts{margin:auto 0 0;display:grid;grid-template-columns:auto 1fr;gap:2px 14px;font-size:12px;line-height:1.4}
+.facts dt,.more dt{font-weight:700}.facts dd,.more dd{margin:0}
+.toggle{all:unset;cursor:pointer;margin-top:12px;font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.toggle:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.cell.open{background:currentColor}.cell.open>*{color:var(--w)}.black .cell.open>*{color:var(--k)}
+.cell.ghost{justify-content:flex-end}.cell.ghost .num{opacity:.16}.cell.ghost h3{opacity:.45}
+.more{grid-column:1/-1;border-bottom:1px solid currentColor;padding:26px 16px 30px;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:30px}
+.more h4{margin:0 0 10px;font-size:12px;font-weight:700;color:inherit;letter-spacing:0;text-transform:none}
+.more p{margin:0;font-size:16px;line-height:1.45;max-width:46ch}
+.more dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;line-height:1.4}
+.more .opts b{font-weight:700}.more .opts span{color:#9a9a95}
+.go{display:inline-block;margin-top:22px;padding:12px 18px;border:2px solid currentColor;font-size:14px;font-weight:700;color:inherit;text-decoration:none}
+.go:hover{background:currentColor}.go:hover span{filter:invert(1)}
+.empty{padding:40px 44px;font-size:15px}
+@media (max-width:1000px){.cells{grid-template-columns:repeat(2,minmax(0,1fr))}.cell:nth-child(3n of .cell){border-right:1px solid currentColor}.cell:nth-child(2n of .cell){border-right:0}.more{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){.top,.sheet{padding-left:16px;padding-right:16px}.top,.head{grid-template-columns:minmax(0,1fr)}.cells{grid-template-columns:minmax(0,1fr)}.cell{border-right:0!important;min-height:0}.num{font-size:72px}}
+/* the site's shared button style (studio.css) must not apply here */
+body.mother-shell .lib .filter button,body.mother-shell .lib .toggle{background:none;border:0;border-radius:0;filter:none;font:inherit;font-weight:700}
+body.mother-shell .lib .filter button{padding:6px 0 4px;margin-right:18px;color:#9a9a95;border-bottom:2px solid transparent;font-size:14px}
+body.mother-shell .lib .filter button.on{color:var(--k);border-bottom-color:var(--k)}
+body.mother-shell .lib .toggle{padding:0;margin-top:12px;font-size:12px;color:inherit;text-decoration:underline;text-underline-offset:3px}
 </style></head><body>
-<header class="pagehead"><div><div class="eyebrow">Workspace</div><h1>Score library</h1><p>Every score Mother can run, grouped by what it explores. Start a sequence from any of them.</p></div></header>
-<main>
-  <div id="filter" class="lib-filter" role="group" aria-label="People"></div>
-  <div id="lib"><p class="hint">Loading…</p></div>
-</main>
+<div class="lib">
+  <header class="top"><h1>Score<br>library</h1><div><p>Every score Mother can run, grouped by what it explores. Open one to see its roles and settings, or start a sequence from it.</p><div id="filter" class="filter" role="group" aria-label="Number of people"></div></div></header>
+  <div id="sheets"><p class="empty">Loading…</p></div>
+</div>
 <div id="toast" role="status"></div>
 <script>
 (() => {
@@ -35,26 +62,49 @@
     'Talk & action': 'Conversation steered from outside, and synchronised action.',
   };
   const ORDER = ['Being watched', 'Power & control', 'Care & trust', 'Talk & action'];
-  let scores = [], want = 0;
+  let scores = [], want = 0, open = '';
   const range = (sc) => sc.roles ? [sc.roles.reduce((a, r) => a + (r.min || 0), 0), sc.roles.reduce((a, r) => a + (r.max ?? 1), 0)] : [1, 16];
+  const pairs = (sc) => sc.roles?.length === 2 && sc.roles.every((r) => r.max === 2);   // Blind Control, Holding: 2 or 4
+  const people = (sc) => { const [a, b] = range(sc); return !sc.roles ? '1 or more, each alone' : pairs(sc) ? '2 or 4, in pairs' : a === b ? `${a}` : `${a}–${b}`; };
+  const href = (id) => `/programs?${KEY ? 'k=' + encodeURIComponent(KEY) + '&' : ''}new=${encodeURIComponent(id)}`;
+  function more(sc) {
+    const roles = sc.roles ? sc.roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${r.min === r.max ? r.min : `${r.min}–${r.max}`}</dd>`).join('') : '<dt>Everyone</dt><dd>each runs their own copy</dd>';
+    const settings = sc.params.map((p) => `<dt>${esc(p.label)}</dt><dd class="opts">${p.options.map((o) => String(o.value) === String(p.default) ? `<b>${esc(o.label)}</b>` : `<span>${esc(o.label)}</span>`).join(' · ')}${p.live ? ' <span>(live)</span>' : ''}</dd>`).join('');
+    return `<div class="more" id="more-${esc(sc.id)}"><div><h4>The score</h4><p>${esc(sc.about)}</p><a class="go" href="${href(sc.id)}"><span>New sequence with ${esc(sc.title)} →</span></a></div>
+      <div><h4>Roles</h4><dl>${roles}</dl><h4 style="margin-top:20px">Needs</h4><dl><dt>Runs</dt><dd>${sc.listens && sc.roles ? 'Session and visits started (Mother listens)' : 'Any time'}</dd>${(sc.props || []).map((p) => `<dt>Props</dt><dd>${esc(p)}</dd>`).join('')}</dl></div>
+      <div><h4>Settings <span style="font-weight:400">(defaults in bold)</span></h4><dl>${settings}</dl></div></div>`;
+  }
   function paint() {
-    const counts = [0, 2, 3, 4];
-    document.getElementById('filter').innerHTML = counts.map((n) => `<button class="${want === n ? 'on' : ''}" data-n="${n}">${n ? n + ' people' : 'Any number'}</button>`).join('');
-    const fits = scores.filter((s) => { if (!want) return true; const [a, b] = range(s); return want >= a && want <= b; });
-    const themes = [...new Set([...ORDER, ...fits.map((s) => s.theme)])].filter((t) => fits.some((s) => s.theme === t));
-    document.getElementById('lib').innerHTML = themes.map((t) => `<section class="theme"><h2>${esc(t)}</h2><p>${esc(ABOUT[t] || '')}</p><div class="cards">${fits.filter((s) => s.theme === t).map((sc) => {
-      const [a, b] = range(sc), who = sc.roles ? `${a === b ? a : `${a}–${b}`} people` : 'any number, one each';
-      const facts = [`<span class="fact">${who}</span>`, sc.roles ? '<span class="fact">group</span>' : '<span class="fact">solo</span>',
-        sc.listens && sc.roles ? '<span class="fact live" title="Mother listens: start the session and the visits first">needs the session started</span>' : '<span class="fact">runs any time</span>',
-        ...(sc.props || []).map((p) => `<span class="fact prop">${esc(p)}</span>`)].join('');
-      const roles = sc.roles ? `<details><summary>Roles</summary><ul>${sc.roles.map((r) => `<li>${esc(r.label)}: ${r.min === r.max ? r.min : `${r.min}–${r.max}`}</li>`).join('')}</ul></details>` : '';
-      const settings = `<details><summary>Settings</summary><ul>${sc.params.map((p) => `<li>${esc(p.label)}${p.live ? ' (can change while it runs)' : ''}</li>`).join('')}</ul></details>`;
-      return `<article class="card"><h3>${esc(sc.title)}</h3><p>${esc(sc.about)}</p><div class="facts">${facts}</div>${roles}${settings}<a class="button go" href="/programs?k=${encodeURIComponent(KEY)}&new=${encodeURIComponent(sc.id)}">New sequence with ${esc(sc.title)}</a></article>`;
-    }).join('')}</div></section>`).join('') || '<p class="hint">No score fits that number of people.</p>';
+    document.getElementById('filter').innerHTML = [0, 1, 2, 3, 4].map((n) => `<button class="${want === n ? 'on' : ''}" data-n="${n}">${n ? n + (n === 1 ? ' person' : ' people') : 'Any number'}</button>`).join('');
+    const fits = scores.filter((s) => { if (!want) return true; const [a, b] = range(s); return want >= a && want <= b && !(pairs(s) && want % 2); });
+    const themes = [...new Set([...ORDER, ...scores.map((s) => s.theme)])];
+    let n = 0, out = '', shade = 0;
+    for (const t of themes) {
+      const all = scores.filter((s) => s.theme === t);
+      const list = all.filter((s) => fits.includes(s));
+      const numbers = new Map(); for (const s of all) numbers.set(s.id, ++n);   // numbers stay fixed whatever the filter
+      if (!list.length) continue;
+      const cells = [];
+      list.forEach((sc, i) => {
+        cells.push(`<article class="cell ${open === sc.id ? 'open' : ''}"><div class="num">${String(numbers.get(sc.id)).padStart(2, '0')}</div><h3>${esc(sc.title)}</h3><p>${esc(sc.card)}</p>
+          <dl class="facts"><dt>People</dt><dd>${esc(people(sc))}</dd>${(sc.props || []).map((p) => `<dt>Props</dt><dd>${esc(p.replace(/^./, (c) => c.toUpperCase()))}</dd>`).join('')}<dt>Runs</dt><dd>${sc.listens && sc.roles ? 'Needs the session started' : 'Any time'}</dd></dl>
+          <button class="toggle" data-open="${esc(sc.id)}" aria-expanded="${open === sc.id}">${open === sc.id ? 'Close' : 'Open score'}</button></article>`);
+        const rowEnd = (i % 3 === 2) || i === list.length - 1;
+        if (rowEnd) { const row = list.slice(i - (i % 3), i + 1); const o = row.find((s) => s.id === open); if (o) cells.push(more(o)); }
+      });
+      if (t === themes[themes.length - 1] && !want && list.length % 3) cells.push(`<article class="cell ghost"><div class="num">${String(n + 1).padStart(2, '0')}</div><h3>Next score</h3></article>`);
+      out += `<section class="sheet ${shade++ % 2 ? 'black' : 'white'}"><div class="head"><h2>${esc(t).replace(' &amp; ', ' &amp;<br>')}</h2><div><p>${esc(ABOUT[t] || '')}</p><b>${list.length} score${list.length > 1 ? 's' : ''}</b></div></div><div class="cells">${cells.join('')}</div></section>`;
+    }
+    document.getElementById('sheets').innerHTML = out || '<p class="empty">No score fits that number of people.</p>';
   }
   document.getElementById('filter').onclick = (e) => { const b = e.target.closest('button'); if (b) { want = Number(b.dataset.n); paint(); } };
+  document.getElementById('sheets').onclick = (e) => {
+    const b = e.target.closest('[data-open]'); if (!b) return;
+    open = open === b.dataset.open ? '' : b.dataset.open; paint();
+    if (open) document.getElementById('more-' + open)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
   fetch('/api/scores' + (KEY ? '?k=' + encodeURIComponent(KEY) : '')).then((r) => r.json()).then((d) => { scores = d.scores || []; paint(); })
-    .catch((e) => { document.getElementById('lib').innerHTML = `<p class="hint">Could not load scores: ${esc(e.message)}</p>`; });
+    .catch((e) => { document.getElementById('sheets').innerHTML = `<p class="empty">Could not load scores: ${esc(e.message)}</p>`; });
 })();
 </script>
 <script src="nav.js"></script></body></html>

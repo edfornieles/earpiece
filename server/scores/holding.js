@@ -22,6 +22,7 @@ const jitter = (s) => s * 1000 * (0.85 + Math.random() * 0.3);
 
 module.exports = {
   id: 'holding',
+  card: 'Hold hands. One leads, one follows. Halfway, it flips.',
   theme: 'Care & trust',
   props: [],
   title: 'Holding you holding me',

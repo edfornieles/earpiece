@@ -30,6 +30,7 @@ const jitter = (s) => s * 1000 * (0.85 + Math.random() * 0.3);
 
 module.exports = {
   id: 'blind',
+  card: 'Blindfold the others with what is in the drawer. Keep them safe while they are led.',
   theme: 'Care & trust',
   props: ['drawer: 2 blindfolds'],
   title: 'Blind Control',

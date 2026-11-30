@@ -36,6 +36,7 @@ const styleAt = (mode, p, prev) => {
 
 module.exports = {
   id: 'feeder',
+  card: 'Feed them. From nursing to struggle, as Mother says. A raised hand stops it.',
   theme: 'Care & trust',
   props: ['drawer: food (small, soft)'],
   title: 'Feeder',

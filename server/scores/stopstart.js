@@ -28,6 +28,7 @@ const shuffle = (a) => a.slice().sort(() => Math.random() - 0.5);
 
 module.exports = {
   id: 'stopstart',
+  card: 'On four: laugh, cry, dance, each a little differently. On “Stop”, freeze.',
   theme: 'Talk & action',
   props: ['sound library (optional music)'],
   title: 'Stop start',

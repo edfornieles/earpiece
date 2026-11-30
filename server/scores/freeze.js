@@ -38,6 +38,7 @@ const shuffle = (a) => a.slice().sort(() => Math.random() - 0.5);
 
 module.exports = {
   id: 'freeze',
+  card: 'Everyone freezes but one, who is walked through them as through a gallery.',
   theme: 'Being watched',
   props: [],
   title: 'The Big Freeze',

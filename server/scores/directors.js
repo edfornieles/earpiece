@@ -24,6 +24,7 @@ const jitter = (s) => s * 1000 * (0.8 + Math.random() * 0.4);
 
 module.exports = {
   id: 'directors',
+  card: 'When you hear the beep, you lead. Everyone follows whoever leads.',
   theme: 'Power & control',
   props: [],
   title: 'Directors',

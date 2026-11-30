@@ -27,6 +27,7 @@ const jitter = (s) => s * 1000 * (0.85 + Math.random() * 0.3);
 
 module.exports = {
   id: 'everyone',
+  card: 'Everyone is directed except one. That one must make sure nobody finds out.',
   theme: 'Power & control',
   props: ['loose objects', 'sculptures'],
   title: 'Everyone but you',

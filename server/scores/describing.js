@@ -45,6 +45,7 @@ const HEDGES = /\b(maybe|perhaps|possibly|might|it seems|as if|as though)\b/i;
 
 module.exports = {
   id: 'describing',
+  card: 'Mother tells you what it sees you doing. Later, who it thinks you are.',
   theme: 'Being watched',
   props: [],
   title: 'Describing',

@@ -71,6 +71,7 @@ ${transcript(api, 16)}`;
 
 module.exports = {
   id: 'conversation',
+  card: 'Two talk. Mother whispers to one of them, never both. Others watch, and whisper what they see.',
   theme: 'Talk & action',
   props: [],
   title: 'Conversation',

@@ -29,6 +29,7 @@ const pick = (mode, a, b, p) => mode === 'mixed' ? (Math.random() < 0.5 ? a : b)
 
 module.exports = {
   id: 'crawl',
+  card: 'All crawl but one, who stands above them on the cliff.',
   theme: 'Power & control',
   props: ['cliff sculpture'],
   title: 'Crawl maggot',

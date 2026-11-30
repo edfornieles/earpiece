@@ -33,6 +33,7 @@ const pushFor = (style, p) => style === 'arc' ? (p < 0.3 || p > 0.8 ? 'kind' : '
 
 module.exports = {
   id: 'middle',
+  card: 'One person stands on the cliff and says nothing. The others describe them, out loud.',
   theme: 'Being watched',
   props: ['cliff sculpture'],
   title: 'One in the middle',

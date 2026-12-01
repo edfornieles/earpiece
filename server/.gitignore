@@ -9,3 +9,6 @@ public/scans/*.glb
 .plan-before-*.json
 .camera-views
 .cache/
+
+# spoken safety explanations for the sign-up (made by Mother, not personal data)
+cache/

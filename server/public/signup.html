@@ -66,6 +66,9 @@ button:disabled{opacity:.3;cursor:default}
 .cap small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px}
 .cap.you{color:var(--dim)}
 .pcard{border:2px solid var(--ink);padding:12px 14px;margin:10px 0}.pcard b{display:block;font-size:20px;letter-spacing:-.03em}.pcard p{margin:4px 0 0;font-size:15px}
+.phead{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.phead .explain{width:auto;margin:0;padding:5px 10px;font-size:13px;font-weight:700;background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.phead .explain[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .pcard.ticked{border-width:1px;color:var(--dim)}.pcard.ticked b{color:var(--ink)}.pcard.now{outline:3px solid var(--ink);outline-offset:2px}
 #limits.now{outline:3px solid var(--ink);outline-offset:6px}
 #live{margin:14px 0}#safety-voice .captions{min-height:0}
@@ -177,6 +180,7 @@ button:disabled{opacity:.3;cursor:default}
   <p class="ok-line" id="signed-line">You're signed up. We'll email you to check a session.</p>
   <h1>Safety</h1>
   <p>How we keep you safe. Read each one, and tick it when you are happy with it.</p>
+  <button type="button" class="ghost" id="explain-all" hidden>▶ Explain it to me</button>
   <div id="principles"></div>
   <p class="err" id="e-safety" role="alert"></p>
   <button id="safety-next" disabled>Next</button>
@@ -228,6 +232,7 @@ function show(id, how) {
   if (token && FORM.includes(id)) id = 's-safety';   // once signed up, the form is done: back goes to safety
   const was = STEPS.find((s) => !$(s).hidden);
   if (how !== 'pop' && was !== id) { try { history[how === 'replace' || !was ? 'replaceState' : 'pushState']({ step: id }, '', location.href); } catch {} }
+  if (id !== 's-safety' && typeof stopExplain === 'function' && playing) stopExplain();
   for (const s of STEPS) $(s).hidden = s !== id;
   const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-safety': 5, 's-talk': 6 }[id];
   $('count').textContent = n ? `${n} of ${info?.voice === false ? 5 : 6}` : '';
@@ -411,7 +416,7 @@ let safety = { principles: {}, limits: {}, allergies: '' };
 const sendWs = (o) => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)); };
 const saveSafety = (body) => fetch('/signup/api/safety?t=' + encodeURIComponent(token), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 function renderSafety() {
-  $('principles').innerHTML = (info.principles || []).map((x) => `<div class="pcard ${safety.principles[x.id] ? 'ticked' : ''}" id="pr-${x.id}"><b>${esc(x.title)}</b><p>${esc(x.text)}</p>
+  $('principles').innerHTML = (info.principles || []).map((x) => `<div class="pcard ${safety.principles[x.id] ? 'ticked' : ''}" id="pr-${x.id}"><div class="phead"><b>${esc(x.title)}</b>${info.explain ? `<button type="button" class="explain" data-x="${x.id}" aria-label="Hear Mother explain ${esc(x.title)}">▶ Explain</button>` : ''}</div><p>${esc(x.text)}</p>
     <label class="check"><input type="checkbox" data-p="${x.id}" ${safety.principles[x.id] ? 'checked' : ''}> I understand</label></div>`).join('');
   safetyState();
 }
@@ -431,6 +436,26 @@ $('safety-next').onclick = async () => {
   sendWs({ type: 'safetyDone' });
   if (info.voice) show('s-talk'); else done("You're signed up. We'll email you to check a session with you. You can change when you're free any time.");
 };
+// "Explain": Mother's voice explains a principle (one, or all in turn). Optional; ticking works without it.
+const voice = new Audio(); let queue = [], playing = null;
+function explain(ids) {
+  stopExplain(); queue = ids.slice(); nextExplain();
+}
+function nextExplain() {
+  const id = queue.shift(); playing = id || null;
+  document.querySelectorAll('.explain').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.x === id)));
+  document.querySelectorAll('.pcard.now').forEach((el) => el.classList.remove('now'));
+  $('explain-all').textContent = id && $('explain-all').dataset.all ? '■ Stop' : '▶ Explain it to me';
+  if (!id) { delete $('explain-all').dataset.all; $('explain-all').textContent = '▶ Explain it to me'; return; }
+  const el = $('pr-' + id); el?.classList.add('now'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  voice.src = '/signup/api/explain?id=' + encodeURIComponent(id);
+  voice.play().catch(() => { $('e-safety').textContent = 'The explanation could not play. Please read it instead.'; stopExplain(); });
+}
+function stopExplain() { queue = []; voice.pause(); playing = null; delete $('explain-all').dataset.all; nextExplain(); }
+voice.onended = () => setTimeout(nextExplain, 500);
+$('explain-all').onclick = () => { if ($('explain-all').dataset.all) return stopExplain(); explain((info.principles || []).map((x) => x.id)); $('explain-all').dataset.all = '1'; $('explain-all').textContent = '■ Stop'; };
+$('principles').addEventListener('click', (e) => { const b = e.target.closest('.explain'); if (!b) return; if (playing === b.dataset.x) stopExplain(); else explain([b.dataset.x]); });
+
 // Mother points at the part she is explaining
 function showPrinciple(x) {
   document.querySelectorAll('.pcard.now').forEach((el) => el.classList.remove('now'));
@@ -516,6 +541,7 @@ fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
   $('title').textContent = d.page.title || 'Take part'; $('intro').textContent = d.page.intro + (d.page.where ? ' Where: ' + d.page.where : '');
   $('consent').innerHTML = markdown(d.consent); renderFree();
   if (!d.voice) $('li-talk').hidden = true;
+  $('explain-all').hidden = !d.explain;
   if (token) {   // came back with their link
     const me = await fetch('/signup/api/me?t=' + encodeURIComponent(token)).then((r) => r.json());
     if (!me.error) {

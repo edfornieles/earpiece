@@ -423,6 +423,9 @@ function rulesInPlay() {
   return (lines.length ? `\n\nWhat participants asked for when they signed up. These are firm rules; never break them:\n${lines.join('\n')}` : '') + (br ? `\n\nRIGHT NOW: ${br}` : '');
 }
 const signupVoice = new SignupVoice({ root: __dirname, signups, registry, log: (type, data) => logWho(type, data) });
+const { SignupExplain } = require('./signup-explain');
+const signupExplain = new SignupExplain({ root: __dirname, log: (type, data) => logWho(type, data) });
+setTimeout(() => signupExplain.prepare(), 20000);   // make the spoken safety explanations ahead of time (kept once made)
 const signupHits = new Map();
 const ipOf = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 // The full sign-up at /signup/ (everything it needs lives under /signup/, so one Cloudflare Access rule can open it
@@ -446,8 +449,13 @@ async function signupPage(req, res, u, p) {
         ...(where ? [`LOCATION:${esc(where)}`] : []), `DESCRIPTION:${esc('Your session of Mother. Please arrive a few minutes early. Your page: ' + bookLink(s))}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
       res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'attachment; filename="mother.ics"' }); return res.end(ics);
     }
+    if (p === '/signup/api/explain') {   // Mother's voice explaining one safety principle (a WAV, made once and kept)
+      const f = await signupExplain.audio(String(u.searchParams.get('id') || ''));
+      res.writeHead(200, { 'content-type': f.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav', 'content-length': fs.statSync(f).size, 'cache-control': 'public, max-age=86400' });
+      return fs.createReadStream(f).pipe(res);
+    }
     if (p === '/signup/api/info') { const c = registry.consent(), today = new Date().toISOString().slice(0, 10); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available(),
-      principles: PRINCIPLES, limits: LIMITS,
+      principles: PRINCIPLES, limits: LIMITS, explain: !!process.env.GEMINI_API_KEY,
       slots: signups.slots().filter((x) => !x.closed && x.date >= today).map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', left: Math.max(0, x.places - x.held) })) }); }
     if (p === '/signup/api/me') {   // coming back with their link: who they are and whether they have talked with Mother
       const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid. Please sign up again.' }, 404);

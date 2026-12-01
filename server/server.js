@@ -474,10 +474,58 @@ const signupExplain = new SignupExplain({ root: __dirname, log: (type, data) => 
 setTimeout(() => signupExplain.prepare(), 20000);
 setTimeout(() => { for (const x of signups.list()) try { writeProfile(x); } catch {} }, 5000);   // profiles for conversations held before this existed   // make the spoken safety explanations ahead of time (kept once made)
 const signupHits = new Map();
+// The online sign-up (Cloudflare): apply what people did there, and keep their pages up to date with the desk.
+const { CloudSync } = require('./cloud-sync');
+async function applyCloud(ev, getFile) {
+  const d = ev.data || {};
+  if (ev.type === 'submit') {
+    const photos = {}; for (const [angle, key] of Object.entries(d.photos || {})) photos[angle] = await getFile(key);
+    acceptSignup(d, { ip: d.ip || 'online', photos, id: d.id, token: d.token });
+    return;
+  }
+  const s = signups.byToken(ev.token); if (!s) throw Error('No sign-up for that link here.');
+  if (ev.type === 'safety') {
+    if (d.principle && PRINCIPLES.some((x) => x.id === d.principle)) signups.setSafety(s.id, { principle: d.principle });
+    if (d.limits && typeof d.limits === 'object') { signups.setSafety(s.id, { limits: d.limits, allergies: String(d.allergies || '').slice(0, 300) });
+      logWho('signup_safety', { who: s.name, no: Object.values(d.limits).filter((v) => v === 'no').length, ask: Object.values(d.limits).filter((v) => v === 'ask').length }); }
+  } else if (ev.type === 'booking') {
+    if (d.op === 'free') { signups.setFree(s.id, d.slots, d.note); logWho('signup_free', { who: s.name, sessions: (s.free || []).length }); }
+    else if (d.op === 'confirm' || d.op === 'decline') {
+      const { slot: x } = signups.answer(s.id, d.op === 'confirm');
+      logWho(d.op === 'confirm' ? 'booking' : 'booking_declined', { who: s.name, slot: slotWhen(x), by: 'themselves' });
+      if (d.op === 'confirm') draftMail(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
+    } else if (d.op === 'cancel') { if (signups.cancel(s.id).was) logWho('booking_cancelled', { who: s.name, by: 'themselves' }); }
+  }
+}
+function cloudState() {
+  const c = registry.consent();
+  return { config: { page: signups.page(), consent: { text: c.text, version: c.version }, principles: PRINCIPLES, limits: LIMITS, mail: mailOn(),
+      explain: process.env.GEMINI_API_KEY ? Object.fromEntries(PRINCIPLES.map((x) => [x.id, signupExplain.version(x.id)])) : null,
+      slots: signups.slots().map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', places: x.places, held: x.held, closed: !!x.closed })) },
+    people: signups.list().map((s) => ({ id: s.id, token: s.token, name: s.name, email: s.email, booking: s.booking || null, offer: s.offer || null, free: s.free || [], note: s.availability || '',
+      safety: s.safety || null, talked: !!s.conversation, finished: !!s.conversation?.finished, declined: s.declined || [] })) };
+}
+const cloudSync = new CloudSync({ url: process.env.CLOUD_SIGNUP_URL, key: process.env.SYNC_KEY, root: __dirname, apply: applyCloud, state: cloudState, log: (type, data) => logWho(type, data) });
+setTimeout(() => cloudSync.start(), 4000);
 const ipOf = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 // The full sign-up at /signup/ (everything it needs lives under /signup/, so one Cloudflare Access rule can open it
 // to the public): consent signed, face matching yes/no, photos; then the spoken conversation (signup-voice.js).
 const SIGNUP_FILES = { '/signup/worklets.js': 'worklets.js', '/signup/audio.js': 'audio.js', '/signup/stendig.css': 'stendig.css' };
+// A completed sign-up form, from this Mac's page or from the online one (cloud-sync.js: ids keep their link).
+function acceptSignup(d, { ip, photos, id, token }) {
+  const signature = String(d.signature || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (signature.length < 2) throw Error('Please type your full name to sign.');
+  if (typeof d.face !== 'boolean') throw Error('Please say whether you agree to face matching.');
+  if (d.face === true && !photos.front) throw Error('Please take a front photo.');
+  const { signup, isNew } = signups.add({ ...d, experience: {} }, registry.consent(), { id, token });
+  const x = registry.add({ name: signup.name, email: signup.email, face: d.face, signature, photos, ip });
+  signups.link(signup.id, { pid: x.pid, face: d.face });
+  if (Array.isArray(d.free)) signups.setFree(signup.id, d.free);
+  logWho('signup', { who: signup.name, again: !isNew, face: d.face, pid: x.pid, ...(id ? { online: true } : {}) });
+  toControls({ type: 'registry', list: recentRegs() });
+  if (isNew) draftMail(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
+  return { signup, isNew };
+}
 async function signupPage(req, res, u, p) {
   try {
     if (p === '/signup/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'signup.html')).pipe(res); }
@@ -502,6 +550,7 @@ async function signupPage(req, res, u, p) {
       res.writeHead(200, { 'content-type': f.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav', 'content-length': fs.statSync(f).size, 'cache-control': u.searchParams.get('v') === signupExplain.version(String(u.searchParams.get('id') || '')) ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return fs.createReadStream(f).pipe(res);
     }
+    if (p === '/signup/api/ping') { const s = signups.byToken(u.searchParams.get('t')); return json(res, { ok: true, voice: signupVoice.available(), known: !!s }); }   // the online sign-up asks: is Mother here?
     if (p === '/signup/api/info') { const c = registry.consent(), today = new Date().toISOString().slice(0, 10); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available(),
       principles: PRINCIPLES, limits: LIMITS, explain: process.env.GEMINI_API_KEY ? Object.fromEntries(PRINCIPLES.map((x) => [x.id, signupExplain.version(x.id)])) : null,
       slots: signups.slots().filter((x) => !x.closed && x.date >= today).map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', left: Math.max(0, x.places - x.held) })) }); }
@@ -525,18 +574,8 @@ async function signupPage(req, res, u, p) {
       if (hits.length >= 15) return json(res, { error: 'Too many sign-ups from this connection. Please try again later.' }, 429);
       let d; try { d = await readBody(req, 13e6); } catch (e) { return json(res, { error: e.message === 'Too large.' ? 'The photos are too large. Please take them again.' : 'Something went wrong. Please try again.' }, 400); }
       if (d.website) return json(res, { ok: true, name: String(d.name || '') });   // a bot filled the hidden field
-      const signature = String(d.signature || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-      if (signature.length < 2) throw Error('Please type your full name to sign.');
-      if (typeof d.face !== 'boolean') throw Error('Please say whether you agree to face matching.');
-      const photos = decodePhotos(d, { required: d.face === true });   // photos are only needed for face matching
-      const { signup, isNew } = signups.add({ ...d, experience: {} }, registry.consent());
-      const x = registry.add({ name: signup.name, email: signup.email, face: d.face, signature, photos, ip });
-      signups.link(signup.id, { pid: x.pid, face: d.face });
-      if (Array.isArray(d.free)) signups.setFree(signup.id, d.free);
+      const { signup } = acceptSignup(d, { ip, photos: decodePhotos(d, { required: d.face === true }) });   // photos are only needed for face matching
       hits.push(Date.now()); signupHits.set(ip, hits);
-      logWho('signup', { who: signup.name, again: !isNew, face: d.face, pid: x.pid });
-      toControls({ type: 'registry', list: recentRegs() });
-      if (isNew) draftMail(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
       return json(res, { ok: true, name: signup.name, token: signup.token, voice: signupVoice.available() });
     }
     res.writeHead(404); return res.end();

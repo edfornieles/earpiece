@@ -41,7 +41,8 @@ class Signups {
   get(id) { return this.data.signups.find((s) => s.id === id) || null; }
   byToken(token) { return token && typeof token === 'string' ? this.data.signups.find((s) => s.token === token && !s.removed) || null : null; }
   // A public sign-up. Signing up again with the same email updates their details and keeps their booking.
-  add(d, consent) {
+  // ids: { id, token } when the sign-up was made online (cloud-sync.js), so their link stays the same.
+  add(d, consent, ids = {}) {
     const name = line(d.name, 80), email = line(d.email, 120).toLowerCase();
     if (name.length < 2) throw Error('Please give your name.');
     if (!isEmail(email)) throw Error('Please give a valid email address.');
@@ -59,7 +60,7 @@ class Signups {
     // Signing up again is a fresh start: earlier conversations stay on record, but Mother does not carry them on,
     // and safety is ticked again (it may be someone else using the same email, as when testing).
     if (old) { Object.assign(old, fields); old.conversation = null; old.safety = null; this.write(); return { signup: old, isNew: false }; }
-    const s = { id: crypto.randomUUID(), token: crypto.randomBytes(18).toString('base64url'), ...fields, createdAt: this.iso(), invitedAt: null, booking: null, notes: '' };
+    const s = { id: typeof ids.id === 'string' && ids.id ? ids.id : crypto.randomUUID(), token: typeof ids.token === 'string' && /^[\w-]{16,40}$/.test(ids.token) ? ids.token : crypto.randomBytes(18).toString('base64url'), ...fields, createdAt: this.iso(), invitedAt: null, booking: null, notes: '' };
     this.data.signups.push(s); this.write(); return { signup: s, isNew: true };
   }
   update(id, d) {

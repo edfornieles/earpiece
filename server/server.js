@@ -145,7 +145,7 @@ if (adopted) {   // registrations added to "the next session" now belong to this
   for (const x of registry.list) for (const s of x.sessions) if (s.session === '_next') s.session = stamp;
   registry.save();
 }
-const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])), signup: signupInfo(x.pid) });
+const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo && fs.existsSync(path.join(__dirname, x.photo)) ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])), signup: signupInfo(x.pid) });
 // For the Participants page: their sign-up (booked session, the conversation with Mother) if they signed up online.
 const signupInfo = (pid) => { const s = signupFor(pid); if (!s) return null; const x = s.booking && signups.slot(s.booking.slot);
   return { id: s.id, phone: s.phone, pronouns: s.pronouns, booking: x ? slotWhen(x) : null, talk: s.conversation || null, talks: (s.conversations || []).length,
@@ -429,7 +429,7 @@ function profileMarkdown(x) {
   const t = x.conversation?.summary || {}, l1 = t.level1 || {}, l2 = t.level2 || {}, l3 = t.level3 || {}, pt = l2.portraits || {}, th = l3.themes || {};
   const row = (k, v) => v == null || v === '' || (Array.isArray(v) && !v.length) ? '' : `- **${k}:** ${Array.isArray(v) ? v.join('; ') : v}\n`;
   const rate = (n) => n == null ? null : ['not at all', 'a little', 'somewhat', 'a lot', 'very much'][Math.max(1, Math.min(5, n)) - 1] + ' like them';
-  return `# ${x.name}: profile from the sign-up conversation\n\n${t.sketch || ''}\n\n` +
+  return `# ${x.name}: profile from the sign-up conversation\n\n${t.summary || t.sketch || ''}\n\n` +
     `Conversation: ${x.conversation?.at || '?'}${x.conversation?.finished ? '' : ' (stopped before the end)'}. May Mother use what they said in a performance: **${t.useInPerformance || 'not asked'}**.\n\n` +
     `## Care and safety\n${row('Check in more often', t.care?.checkInMore ? (t.care.why || 'yes') : null)}${row('Boundaries', t.boundaries)}${row('Access', t.access)}${row('Follow up', t.followUp)}${row('Go ahead', t.goAhead)}${row('Call them', t.preferredName)}\n` +
     `## Level 1: traits\n${row('Plan or improvise', l1.planOrImprovise)}${row('With strangers', l1.strangers)}${row('Watch or be watched', l1.watchOrWatched)}${row('Lead or follow', l1.leadOrFollow)}${row('When told what to do, first feeling', l1.toldWhatToDo)}${row('People who know them would say', l1.othersSay)}${row('Reading', l1.traits)}\n` +
@@ -858,7 +858,7 @@ process.on('exit', () => pose.stop());
 
 // ---------- http ----------
 const PUB = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp4': 'video/mp4', '.png': 'image/png', '.wav': 'audio/wav', '.srt': 'text/plain', '.csv': 'text/csv', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json', '.fcpxml': 'application/xml', '.webmanifest': 'application/manifest+json', '.md': 'text/plain; charset=utf-8', '.jsonl': 'text/plain; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.gif': 'image/gif', '.heic': 'image/heic' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.mp4': 'video/mp4', '.png': 'image/png', '.wav': 'audio/wav', '.srt': 'text/plain', '.csv': 'text/csv', '.txt': 'text/plain; charset=utf-8', '.json': 'application/json', '.fcpxml': 'application/xml', '.webmanifest': 'application/manifest+json', '.md': 'text/plain; charset=utf-8', '.jsonl': 'text/plain; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.pdf': 'application/pdf', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm', '.m4a': 'audio/mp4', '.mp3': 'audio/mpeg', '.gif': 'image/gif', '.heic': 'image/heic', '.svg': 'image/svg+xml' };
 let phoneBase = null;
 const phoneUrl = (device) => phoneBase && `${phoneBase}/p?k=${PHONE_KEY}${device ? '&device=' + device : ''}`;
 const json = (res, obj, code = 200) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };

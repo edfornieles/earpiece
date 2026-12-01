@@ -44,6 +44,7 @@ The "you" part follows McAdams and Pals' three levels of personality. Write a JS
 {
   "preferredName": string|null,
   "sketch": "two or three sentences: who this person is, as they came across",
+  "summary": "a paragraph of five to seven sentences for the team, drawing across all three levels: who this person is, what they want, how they relate to authority and being directed, and what might matter in a performance with them. Plain and specific; no flattery, no diagnosis; say where it is uncertain",
   "level1": {
     "planOrImprovise": "plan" | "improvise" | "both" | null,
     "strangers": "first to speak" | "last to speak" | "depends" | null,

@@ -39,6 +39,16 @@
   #zoom { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; align-items:center; justify-content:center; z-index:9; cursor:zoom-out; }
   #zoom img { max-width:92vw; max-height:92vh; border-radius:8px; }
   #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#222; border:1px solid var(--line); padding:8px 14px; border-radius:8px; display:none; z-index:10; }
+  .p.compact { cursor:pointer; } .p.compact .top img { width:84px; height:104px; } .cname { font-size:17px; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; } .chip { font-size:11px; font-weight:700; border:1px solid currentColor; padding:1px 6px; }
+  .chip.ok { background:var(--fg); color:var(--bg); } .chip.care { background:#e2231a; color:#fff; border-color:#e2231a; }
+  .cacts { display:flex; gap:8px; } .cacts button { flex:1; }
+  .overlay { position:fixed; inset:0; z-index:8; background:rgba(0,0,0,.45); display:flex; justify-content:flex-end; }
+  .p.detail { width:min(640px,100%); height:100%; overflow-y:auto; border-radius:0; padding:18px 20px 40px; }
+  .dhead { display:flex; justify-content:space-between; align-items:baseline; gap:10px; border-bottom:2px solid currentColor; padding-bottom:8px; } .dhead b { font-size:26px; letter-spacing:-.04em; }
+  .aisum h3 { margin:6px 0 4px; font-size:20px; letter-spacing:-.03em; } .sumtext { font-size:15px; line-height:1.5; margin:0 0 8px; }
+  .carenote { background:#e2231a; color:#fff; padding:6px 10px; font-weight:700; font-size:13px; }
+  .consentbox summary { font-weight:700; cursor:pointer; } .consenttext { font-size:13px; line-height:1.5; max-height:60vh; overflow-y:auto; } .consenttext h4 { margin:10px 0 4px; }
   .signupinfo { border-top:1px solid var(--line); margin:10px 0; padding-top:8px; display:flex; flex-direction:column; gap:3px; font-size:13px; }
 </style>
 </head>
@@ -77,8 +87,8 @@ function render() {
   const list = regs.filter((x) => (!q || `${x.name} ${x.email} #${x.number} ${x.notes}`.toLowerCase().includes(q))
     && (show !== 'waiting' || !x.sessions.length) && (show !== 'today' || new Date(x.registered).toDateString() === today));
   const title = (name) => { const s = sessions.find((y) => y.name === name); return s ? (s.title || new Date(s.start).toLocaleString()) : name; };
-  $('grid').innerHTML = list.map((x) => `<div class="p" data-pid="${x.pid}">
-    <div class="top"><img src="${x.photo}?k=${KEY}" alt="">
+  const full = (x) => `<div class="p detail" data-pid="${x.pid}"><div class="dhead"><b>${esc(x.name)}</b><button class="closep" aria-label="Close">Close ✕</button></div>
+    <div class="top"><img src="${x.photo}${x.photo.startsWith('/participants/') ? '?k=' + KEY : ''}" alt="">
       <div class="f">
         <div><span class="num">#${x.number}</span> <span class="meta">${esc(when(x.registered))}</span></div>
         <input class="n" value="${esc(x.name)}" placeholder="Name">
@@ -86,6 +96,9 @@ function render() {
         <div class="meta">Consent signed · <a href="/participants/${x.pid}/consent.md?k=${KEY}" target="_blank" style="color:var(--dim)">read what they agreed to</a><br>
           Face matching: ${x.face ? '<span class="yes">agreed</span>' : '<span class="no">not agreed — link footage by hand</span>'}</div>
       </div></div>
+    <section class="aisum" data-load="profile"><span class="meta">Loading their profile…</span></section>
+    ${signupHtml(x.signup, x.pid)}
+    <details class="consentbox"><summary>Consent they signed</summary><div class="consenttext" data-load="consent"><span class="meta">Loading…</span></div></details>
     <div class="photoctl"><button class="phrep">Replace photo</button>${x.photo !== '/no-photo.svg' ? '<button class="phdel">Remove photo</button>' : ''}
       <span class="meta">${x.photoInfo?.replaced ? `Photo replaced by ${esc(x.photoInfo.by || '?')}, ${esc(when(x.photoInfo.at))}. The first one is kept with their consent.` : x.photoInfo?.removed ? 'Photo removed. The first one is kept with their consent.' : 'The photo they took when they registered; Mother recognises their face from it.'}</span>
       <input type="file" class="phfile" accept="image/*,.heic" hidden></div>
@@ -99,19 +112,59 @@ function render() {
       </div>
       <input type="file" class="pfile" accept="image/*,.heic" hidden>
     </div>
-    ${signupHtml(x.signup, x.pid)}
     <textarea class="o" placeholder="Notes">${esc(x.notes)}</textarea>
     <div class="sess">${x.sessions.length ? x.sessions.map((s) => `<div>In <a href="/files?k=${KEY}&s=${encodeURIComponent(s.session)}" target="_blank">${esc(title(s.session))}</a> <span class="meta">(${esc(s.how)})</span><span class="x" data-unlink="${esc(s.session)}" title="Remove from this session (only if they weren't on a phone in it)">remove</span></div>`).join('') : '<span class="meta">Not in a session yet</span>'}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary todesk" style="flex-basis:100%" title="Adds them to the people on the live desk: the next session if none is running, or this one">Add to the live desk</button><button class="open" style="flex:1">Connect to a session…</button><button class="delreg" style="color:#e88" title="Delete this registration (e.g. if they ask to be removed)">Delete…</button></div>
     <div class="link">
       <select class="ss"><option value="">Choose a session…</option>${sessions.map((s) => `<option value="${esc(s.name)}">${esc((s.title ? s.title + ' — ' : '') + new Date(s.start).toLocaleString())}${s.live ? ' (now)' : ''}</option>`).join('')}</select>
       <div class="visits"></div>
-    </div></div>`).join('') || '<div class="empty">Nobody yet. People appear here when they sign up on the sign-up page.</div>';
+    </div></div>`;
+  // compact cards: who they are and where they stand; everything else is one click away
+  const chips = (x) => { const u = x.signup, t = u?.talk?.summary, c = [];
+    c.push(u?.booking ? `<span class="chip ok">${esc(u.booking)}</span>` : '<span class="chip">no session yet</span>');
+    if (t?.care?.checkInMore) c.push('<span class="chip care">check in more</span>');
+    c.push(`<span class="chip">${u?.talk ? 'talked with Mother' : 'not talked with Mother'}</span>`);
+    if (!x.face) c.push('<span class="chip">no face matching</span>');
+    return c.join(''); };
+  const card = (x) => `<div class="p compact" data-pid="${x.pid}" tabindex="0" role="button" aria-label="Open ${esc(x.name)}">
+    <div class="top"><img src="${x.photo}${x.photo.startsWith('/participants/') ? '?k=' + KEY : ''}" alt="">
+      <div class="f"><div><span class="num">#${x.number}</span> <span class="meta">${esc(when(x.registered))}</span></div>
+        <b class="cname">${esc(x.name)}</b><span class="meta">${esc(x.email)}</span><div class="chips">${chips(x)}</div></div></div>
+    <div class="cacts"><button class="openp">Profile and consent</button><button class="primary todesk">Add to the live desk</button></div></div>`;
+  $('grid').innerHTML = list.map(card).join('') || '<div class="empty">Nobody yet. People appear here when they sign up on the sign-up page.</div>';
+  const x = openPid && regs.find((y) => y.pid === openPid);
+  if (x) { const o = document.createElement('div'); o.className = 'overlay'; o.innerHTML = full(x); $('grid').append(o); fillPerson(o, x); }
 }
+// The person view: the AI summary and profile from their sign-up conversation, and the consent they signed.
+let openPid = null;
+function md(src) {
+  const inline = (z) => esc(z).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  return String(src).replace(/<!--[\s\S]*?-->/g, '').split('\n').map((l) => /^#{1,3} /.test(l) ? `<h4>${inline(l.replace(/^#+ /, ''))}</h4>` : /^- /.test(l) ? `<div>· ${inline(l.slice(2))}</div>` : l.trim() ? `<p>${inline(l)}</p>` : '').join('');
+}
+async function fillPerson(o, x) {
+  const prof = o.querySelector('[data-load=profile]'), cons = o.querySelector('[data-load=consent]');
+  fetch(`/participants/${x.pid}/consent.md?k=${KEY}`).then((r) => r.ok ? r.text() : Promise.reject()).then((t) => { cons.innerHTML = md(t); }).catch(() => { cons.innerHTML = '<span class="meta">No signed consent on file.</span>'; });
+  const r = await api('participant-profile?pid=' + encodeURIComponent(x.pid)).catch(() => null);
+  const t = r?.profile;
+  if (!t) { prof.innerHTML = '<span class="meta">No profile yet: they have not talked with Mother.</span>'; return; }
+  prof.innerHTML = `<h3>About ${esc(t.preferredName || x.name)}</h3><p class="sumtext">${esc(t.summary || t.sketch || '')}</p>
+    ${t.care?.checkInMore ? `<p class="carenote">Check in with them more often${t.care.why ? ': ' + esc(t.care.why) : ''}.</p>` : ''}
+    ${profileHtml(t, x.pid, true)}`;
+}
+function openPerson(pid) { openPid = pid; render(); }
+function closePerson() { openPid = null; render(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openPid) closePerson(); });
+$('grid').addEventListener('click', (e) => {
+  if (e.target.closest('.closep') || e.target.classList.contains('overlay')) return closePerson();
+  const c = e.target.closest('.p.compact'); if (!c) return;
+  if (e.target.closest('.todesk') || e.target.closest('.top img')) return;   // handled by the live-desk and photo handlers
+  openPerson(c.dataset.pid);
+});
+$('grid').addEventListener('keydown', (e) => { const c = e.target.closest?.('.p.compact'); if (c && (e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); openPerson(c.dataset.pid); } });
 // From the online sign-up: their session, and what they told Mother (boundaries are firm rules for Mother).
 // The three-level profile (McAdams & Pals) from the sign-up conversation; older conversations used other fields.
 const RATE = ['not at all', 'a little', 'somewhat', 'a lot', 'very much'];
-function profileHtml(t, pid) {
+function profileHtml(t, pid, open = false) {
   const r = (k, v) => v == null || v === '' || (Array.isArray(v) && !v.length) ? '' : `<div><span class="meta">${k}</span> ${esc(Array.isArray(v) ? v.join('; ') : v)}</div>`;
   const l1 = t.level1 || {}, l2 = t.level2 || {}, l3 = t.level3 || {}, pt = l2.portraits || {}, rate = (n) => n == null ? null : RATE[Math.max(1, Math.min(5, n)) - 1] + ' like them';
   const levels = t.level1 || t.level2 || t.level3
@@ -119,7 +172,7 @@ function profileHtml(t, pid) {
        <b class="meta">2 · Goals, values, authority</b>${r('Trying to', l2.strivings)}${r('Doing as told', rate(pt.conformity))}${r('Own mind', rate(pt.selfDirection))}${r('In charge', rate(pt.power))}${r('Obeyed', l2.obeyed)}${r('Refused', l2.refused)}${r('Pushback', l2.reactance)}${r('Authority', l2.authority)}${r('A machine', l2.machine)}
        <b class="meta">3 · Their story</b>${r('Memory', l3.selfDefiningMemory)}${r('Hopes to become', l3.hopedSelf)}${r('Fears becoming', l3.fearedSelf)}${r('On their mind', l3.currentConcern)}${r('Should have asked', l3.shouldHaveAsked)}`
     : [['Days', t.days], ['Wants', t.wants], ['Authority', t.authority], ['The future', t.future], ['Problems', t.problems]].map(([k, v]) => r(k, v)).join('');
-  return `<details><summary class="meta">Profile${t.useInPerformance ? ` · Mother may use it: ${esc(t.useInPerformance)}` : ''}</summary>${levels}
+  return `<details ${open ? 'open' : ''}><summary class="meta">Profile${t.useInPerformance ? ` · Mother may use what they said: ${esc(t.useInPerformance)}` : ''}</summary>${levels}
     <div><a href="/participants/${pid}/profile.md?k=${KEY}" target="_blank" style="color:var(--dim)">Full profile</a></div></details>`;
 }
 function signupHtml(u, pid) {
@@ -129,8 +182,7 @@ function signupHtml(u, pid) {
     ${row('Session', u.booking || 'not booked yet')}${row('Pronouns', u.pronouns)}${row('Phone', u.phone)}
     ${u.talk ? row('Talked with Mother', (u.talk.finished ? 'yes' : 'stopped before the end') + ` · ${u.talks} conversation${u.talks === 1 ? '' : 's'}`) : row('Talked with Mother', 'not yet')}
     ${u.safety ? row('Safety', u.safety.missing.length ? 'Not yet ticked: ' + u.safety.missing.join(', ') : 'All the principles ticked') + row('Will not', u.safety.no) + row('Ask first', u.safety.ask) + row('Allergies', u.safety.allergies) : row('Safety', 'not covered yet')}
-    ${t ? row('Check in more', t.care?.checkInMore ? (t.care.why || 'yes') : null) + row('Follow up', t.followUp) + row('Boundaries', t.boundaries) + row('Access', t.access) + row('Call them', t.preferredName) + row('Sketch', t.sketch) : ''}
-    ${t ? profileHtml(t, pid) : ''}
+    ${t ? row('Follow up', t.followUp) + row('Boundaries', t.boundaries) + row('Access', t.access) : ''}
   </div>`;
 }
 $('q').oninput = render; $('show').onchange = render;
@@ -230,7 +282,7 @@ $('grid').addEventListener('click', async (e) => {
   }
 });
 $('zoom').onclick = () => ($('zoom').style.display = 'none');
-load(); setInterval(() => { if (!document.querySelector('.p.linking') && !document.activeElement?.closest?.('.p')) load(); }, 15000);
+load(); setInterval(() => { if (!openPid && !document.querySelector('.p.linking') && !document.activeElement?.closest?.('.p')) load(); }, 15000);
 </script>
 <script src="nav.js"></script>
 </body>

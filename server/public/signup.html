@@ -74,6 +74,7 @@ button:disabled{opacity:.3;cursor:default}
 .lopts label{display:flex;justify-content:center;align-items:center;padding:8px 4px;font-size:13px;font-weight:700;cursor:pointer;position:relative}
 .lopts label+label{border-left:1px solid var(--ink)}.lopts input{position:absolute;opacity:0;pointer-events:none}
 .lopts label:has(input:checked){background:var(--ink);color:var(--paper)}.lopts label:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
+.ok-line{font-weight:700;border-bottom:1px solid var(--ink);padding-bottom:10px;margin-bottom:18px}
 .done-big{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:10px 0 18px}
 .btn{display:block;text-align:center;font-weight:700;padding:16px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);text-decoration:none;margin:22px 0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two button{margin-top:10px}
@@ -172,22 +173,15 @@ button:disabled{opacity:.3;cursor:default}
   <button class="ghost" data-go="s-photos">Back</button>
 </section>
 
-<section class="step" id="s-signed" hidden>
-  <div class="done-big">You're signed up</div>
-  <p>That's everything we need. We'll email you to check one of the sessions you're free for.</p>
-  <p class="dim" id="signed-more">If you have time now, you can carry on: Mother, the voice in the earpiece, will talk you through safety, tell you about the project, and ask you a few questions. About fifteen minutes. Or do it later, from the link in your email.</p>
-  <button id="carry-on">Carry on with Mother</button>
-  <button class="ghost" id="finish-1">Finish for now</button>
-</section>
-
 <section class="step" id="s-safety" hidden>
+  <p class="ok-line" id="signed-line">You're signed up. We'll email you to check a session.</p>
   <h1>Safety</h1>
   <p>Mother, the voice you will hear in the earpiece, will talk you through how we keep you safe. Tick each one when you are happy with it.</p>
   <div id="safety-voice"></div>
   <div id="principles"></div>
   <p class="err" id="e-safety" role="alert"></p>
   <button id="safety-next" disabled>Next</button>
-  <div class="two"><button class="ghost" data-back>Back</button><button class="ghost" data-finish>Finish for now</button></div>
+  <button class="ghost" data-finish>Finish for now</button>
 </section>
 
 <section class="step" id="s-talk" hidden>
@@ -228,11 +222,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const store = (() => { try { sessionStorage.setItem('_', '1'); return sessionStorage; } catch { return { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} }; } })();
 let info = null, token = new URLSearchParams(location.search).get('t') || null;
 const photos = {};
-const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-signed', 's-safety', 's-talk', 's-done'];
+const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-safety', 's-talk', 's-done'];
 const FORM = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free'];
 
 function show(id, how) {
-  if (token && FORM.includes(id)) id = 's-signed';   // once signed up, the form is done: back goes to the choice
+  if (token && FORM.includes(id)) id = 's-safety';   // once signed up, the form is done: back goes to safety
   const was = STEPS.find((s) => !$(s).hidden);
   if (how !== 'pop' && was !== id) { try { history[how === 'replace' || !was ? 'replaceState' : 'pushState']({ step: id }, '', location.href); } catch {} }
   for (const s of STEPS) $(s).hidden = s !== id;
@@ -267,7 +261,7 @@ function check(what) {
 }
 addEventListener('popstate', (e) => { if (e.state?.step) show(e.state.step, 'pop'); });
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-back]')) { const here = STEPS.find((x) => !$(x).hidden); show({ 's-safety': 's-signed', 's-talk': 's-safety' }[here] || 's-signed'); }
+  if (e.target.closest('[data-back]')) { const here = STEPS.find((x) => !$(x).hidden); show({ 's-talk': 's-safety' }[here] || 's-safety'); }
   if (e.target.closest('[data-finish]')) finishNow();
 });
 document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
@@ -404,7 +398,7 @@ $('submit').onclick = async () => {
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
     history.replaceState(null, '', '/signup/?t=' + encodeURIComponent(token));
-    renderSafety(); show('s-signed', 'replace');
+    renderSafety(); show('s-safety', 'replace');
   } catch (err) { $('e-free').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
 };
 function done(text, later) {
@@ -518,23 +512,20 @@ function finishNow() {
   if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'end' }));
   done("You're signed up. We'll email you to check a session with you. If you'd like to talk with Mother before the day, use the link below or the one in your email.", true);
 }
-$('finish-1').onclick = finishNow;
-$('carry-on').onclick = () => show('s-safety');
 
 // ---------- start ----------
 fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
   info = d;
   $('title').textContent = d.page.title || 'Take part'; $('intro').textContent = d.page.intro + (d.page.where ? ' Where: ' + d.page.where : '');
   $('consent').innerHTML = markdown(d.consent); renderFree();
-  if (!d.voice) { $('li-talk').hidden = true; $('signed-more').textContent = 'If you have a couple of minutes, you can carry on and read how we keep you safe. Or do it later, from the link in your email.'; $('carry-on').textContent = 'Carry on: safety'; }
+  if (!d.voice) $('li-talk').hidden = true;
   if (token) {   // came back with their link
     const me = await fetch('/signup/api/me?t=' + encodeURIComponent(token)).then((r) => r.json());
     if (!me.error) {
       if (me.safety) safety = { principles: Object.fromEntries(Object.keys(me.safety.principles || {}).map((k) => [k, true])), limits: me.safety.limits || {}, allergies: me.safety.allergies || '' };
       renderSafety();
       const started = Object.keys(safety.principles).length, allTicked = !(info.principles || []).some((x) => !safety.principles[x.id]);
-      if (!started) show('s-signed', 'replace');
-      else if (!allTicked) show('s-safety', 'replace');
+      if (!allTicked) { show('s-safety', 'replace'); if (!started) $('signed-line').textContent = `Welcome back, ${me.name}.`; else $('signed-line').hidden = true; }
       else if (me.voice) { show('s-talk', 'replace'); if (me.finished) $('talk-start').textContent = 'Talk again'; }
       else done(`You're signed up, ${me.name}.`);
       return;

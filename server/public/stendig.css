@@ -196,6 +196,3 @@ body.live-desk .sessmeta .sm-docs { display: flex; flex-direction: column; gap: 
 body.live-desk .sessmeta .sm-docs a { color: var(--fg); }
 @media (max-width: 900px) { body.live-desk .sessmeta .sm-body { grid-template-columns: minmax(0, 1fr); } }
 
-/* Live voice service picker, in the desk's top line */
-body.stendig .livevoice{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
-body.stendig .livevoice select{font:inherit;border:1px solid currentColor;border-radius:0;background:transparent;color:inherit;padding:3px 6px}

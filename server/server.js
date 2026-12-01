@@ -955,16 +955,6 @@ const server = http.createServer(async (req, res) => {
         return json(res, { ok: true, lending: cameraLending.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
-    if (p === '/api/live-voice') {   // GET: which service runs Live mode | POST {provider:'openai'|'gemini'} (applies to the next phone that starts)
-      if (req.method !== 'POST') return json(res, liveVoiceView());
-      try {
-        const d = await readBody(req, 1e3);
-        if (!['openai', 'gemini'].includes(d.provider)) throw Error('Choose openai or gemini.');
-        if (!liveKey(d.provider)) throw Error(d.provider === 'gemini' ? 'No Gemini key: add GEMINI_API_KEY to the .env file and restart Mother.' : 'No OpenAI key in the .env file.');
-        liveProvider = d.provider; logWho('live_provider', { ...whoLabel(who), provider: liveProvider });
-        return json(res, { ok: true, ...liveVoiceView() });
-      } catch (e) { return json(res, { error: e.message }, 400); }
-    }
     if (p === '/api/sequences') {   // GET: the saved sequences | POST {op:'save', sequence} | {op:'delete', id}
       if (req.method !== 'POST') return json(res, { sequences: sequenceStore.list(), player: sequencePlayer.status() });
       try {
@@ -1770,11 +1760,10 @@ async function freeSenses(s) {
 // ---- Live mode (OpenAI Realtime): see live-agent.js ----
 const { LiveAgent } = require('./live-agent');
 const { GeminiLiveAgent } = require('./gemini-live-agent');
-// Which service runs Live mode: 'openai' (Realtime) or 'gemini' (Gemini Live). Set LIVE_PROVIDER, or switch it on the desk.
-let liveProvider = process.env.LIVE_PROVIDER === 'gemini' ? 'gemini' : 'openai';
-const liveKey = (p = liveProvider) => p === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;
+// The desk's Live mode always runs on OpenAI Realtime. Gemini Live is used only for the sign-up
+// conversation, which asks for it with startLive(s, { provider: 'gemini', ... }).
+const liveKey = (p = 'openai') => p === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;
 const liveAvailable = () => process.env.LIVE_MODE !== 'off' && !!liveKey();
-const liveVoiceView = () => ({ provider: liveProvider, keys: { openai: !!liveKey('openai'), gemini: !!liveKey('gemini') }, on: process.env.LIVE_MODE !== 'off' });
 const LIVE_RULES = '\nYou are Mother, a voice in the participant\'s earpiece in an artist\'s studio. You see fresh pictures from the available room cameras, sometimes with a close-up and floor-plan tracking notes. The same person may appear in multiple views. Only the tracking camera supplies floor positions. Keep identity uncertain when the views do not establish it. Use each observation at its stated confidence. Distinguish what is visible now from the reviewed map, a participant report, or a last sighting. An item in the map or mentioned by the participant is not visual evidence. If a camera does not cover the item, say it is outside the current view and do not infer that it is absent. When a relevant area is outside the current view, use look_around with a saved view or a short pan or tilt, especially when asked to check something. Wait for the resulting camera image before answering. If a check fails or the saved views do not cover the area, state what you could verify. A camera check does not change the map or make a walking route safe. Treat a suggested change as tentative, and ask when an action is ambiguous. Speak naturally and briefly, one or two sentences, like someone present in the room. Lines in square brackets are notes from the system, not speech; when one says the participant did something, you may react to it.';
 function scaledJpeg(jpeg, width, b) {
   const crop = b ? (() => { const m = 0.25, x = Math.max(0, b.x - b.w * m), y = Math.max(0, b.y - b.h * 0.1), w = Math.min(1 - x, b.w * 1.5), h = Math.min(1 - y, b.h * 1.2); return `crop=iw*${w.toFixed(4)}:ih*${h.toFixed(4)}:iw*${x.toFixed(4)}:ih*${y.toFixed(4)},`; })() : '';
@@ -1817,7 +1806,7 @@ function liveInstructions() {
   let brief = ''; try { brief = fs.readFileSync(BRIEF_FILE, 'utf8'); } catch {}
   return `${brief}\n---${LIVE_RULES}\n\n${roomBriefing()}${protocolsNow()}`;
 }
-function startLive(s) {
+function startLive(s, { provider = 'openai', instructions = null, opening = null } = {}) {
   const canSpeak = () => !closing && s.ws?.readyState===1 && !s.waiting && !s.hidden &&
     !s.edHold && s.mode==='auto' && s.audioReady && !s.headsetDropped && s.headset!==false;
   const cameraId = roomObserver.config.defaultCameraId;
@@ -1832,11 +1821,11 @@ function startLive(s) {
       direction: { type: 'string', enum: directions },
     }, additionalProperties: false },
   }] : [];
-  const gemini = liveProvider === 'gemini', Agent = gemini ? GeminiLiveAgent : LiveAgent;
-  const live = new Agent({ key: liveKey(), model: gemini ? process.env.GEMINI_LIVE_MODEL : process.env.OPENAI_REALTIME_MODEL, voice: gemini ? process.env.GEMINI_LIVE_VOICE : process.env.OPENAI_REALTIME_VOICE,
-    instructions: liveInstructions(),
+  const gemini = provider === 'gemini', Agent = gemini ? GeminiLiveAgent : LiveAgent;
+  const live = new Agent({ key: liveKey(provider), model: gemini ? process.env.GEMINI_LIVE_MODEL : process.env.OPENAI_REALTIME_MODEL, voice: gemini ? process.env.GEMINI_LIVE_VOICE : process.env.OPENAI_REALTIME_VOICE,
+    instructions: instructions || liveInstructions(),
     hooks: {
-      tools,
+      tools: gemini ? [] : tools,
       look: async ({ view, direction }) => {
         const target = views.find(v => v.name === view);
         const valid = (!!target && direction == null) || (view == null && directions.includes(direction));
@@ -1894,8 +1883,8 @@ function startLive(s) {
       },
       log: (type, data) => logEvent(type, { id: s.id, ...data }),
     } });
-  live.onReady = () => live.respond('start', '[Play has started. Greet them in one sentence, say what you see of them right now, and invite them to move around and ask what you notice.]');
-  s.live = live; live.open(); logEvent('live_start', { id: s.id, provider: liveProvider });
+  live.onReady = () => live.respond('start', opening || '[Play has started. Greet them in one sentence, say what you see of them right now, and invite them to move around and ask what you notice.]');
+  s.live = live; live.open(); logEvent('live_start', { id: s.id, provider });
 }
 function systemPrompt(s) {
   if (s.debrief) return debrief.interviewerPrompt({ name: s.name, guide: s.debrief.guide, dossier: s.debrief.dossier, minutes: s.debrief.minutes });

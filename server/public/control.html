@@ -239,7 +239,6 @@
     <button id="endsession" title="Stop recording and save; go back to standby to prepare the next session">End session</button>
     <span id="outside" class="outside" hidden></span><!-- who is outside: on the Team page -->
     <button id="peoplebtn" hidden title="Team: who can direct Mother from outside the studio">People</button>
-    <label class="livevoice" title="Which service runs Mother's Live voice. Applies the next time a phone starts Live mode.">Live voice <select id="livevoice"><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select></label>
     <button id="privacy" class="privacy" hidden title="Shut out everyone outside the studio except owners">Private</button>
     <span class="rec" id="recstate">REC</span>
   </nav>
@@ -341,15 +340,6 @@
 <script src="audio.js"></script><script src="score-runs.js"></script><script src="show-bar.js"></script>
 <script>
 const KEY = new URLSearchParams(location.search).get('k');
-// Live voice service: OpenAI Realtime or Gemini Live (no Gemini option until its key is in .env)
-(function liveVoice() {
-  const sel = document.getElementById('livevoice'); if (!sel) return;
-  const url = '/api/live-voice' + (KEY ? '?k=' + encodeURIComponent(KEY) : '');
-  const paint = (d) => { if (!d || d.error) return; sel.value = d.provider; sel.querySelector('[value=gemini]').disabled = !d.keys.gemini; sel.querySelector('[value=gemini]').textContent = d.keys.gemini ? 'Gemini' : 'Gemini (no key)'; };
-  fetch(url).then((r) => r.json()).then(paint).catch(() => {});
-  sel.onchange = () => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: sel.value }) })
-    .then((r) => r.json()).then((d) => { if (d.error) { toast(d.error); fetch(url).then((r) => r.json()).then(paint); } else paint(d); });
-})();
 const $ = (id) => document.getElementById(id);
 let MAX = 0, selectedPhone = 1, audioReady = false, programView = null;
 function attachPlayer(p) {

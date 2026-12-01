@@ -112,3 +112,21 @@ test('a camera tool call supplies the fresh picture before the spoken answer', a
   assert.deepEqual(sent[2],{type:'response.create',response:{tool_choice:'none'}});
   assert.deepEqual(failures,[]);
 });
+
+test('each reply to speech is timed in stages, once, when the first audio arrives', async (t) => {
+  const timings = [];
+  const agent = new LiveAgent({ hooks: { see: async () => { await new Promise((r) => setTimeout(r, 30)); return { images: [{ label: 'cam', data: 'x' }], note: '' }; },
+    audio() {}, fallback() {}, log() {}, responseDone() {}, speechStarted() {}, playedMs() { return 0; }, timing: (x) => timings.push(x) } });
+  agent.ws = { readyState: 1, send() {}, close() {} }; agent.ready = true; t.after(() => agent.close());
+  agent.onEvent({ type: 'input_audio_buffer.speech_started' });
+  agent.onEvent({ type: 'input_audio_buffer.speech_stopped' });
+  agent.onEvent({ type: 'input_audio_buffer.committed' });
+  await new Promise((r) => setTimeout(r, 60));
+  agent.onEvent({ type: 'response.created' });
+  agent.onEvent({ type: 'response.output_audio.delta', delta: 'AQACAA==' });
+  agent.onEvent({ type: 'response.output_audio.delta', delta: 'AQACAA==' });
+  assert.equal(timings.length, 1);
+  const x = timings[0];
+  assert.ok(x.stopped <= x.respond && x.respond <= x.seen && x.seen <= x.sent && x.sent <= x.audio);
+  assert.ok(x.seen - x.respond >= 25, 'the time spent gathering pictures is counted'); assert.equal(x.images, 1);
+});

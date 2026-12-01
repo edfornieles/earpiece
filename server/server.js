@@ -702,6 +702,27 @@ async function signupsAction(d, who) {
   else throw Error('Choose a sign-up action.');
   return {};
 }
+// Reply speed in live mode: for each reply, from the moment OpenAI decided the person had stopped talking to the
+// first of Mother's voice leaving for their phone, in stages. Plus this Mac's load, sampled every 5 s.
+// (Not counted: the 0.5 s of silence OpenAI waits for first, and the phone's own buffer and earpiece.)
+const OS = require('os');
+const replySpeed = {
+  list: [], load: [],
+  record(s, t) {
+    const now = Date.now();
+    this.list.push({ at: new Date(now).toISOString(), phone: s.id, name: s.name || null, images: t.images || 0,
+      wait: t.respond - t.stopped, pictures: t.seen - t.respond, send: t.sent - t.seen, ai: t.audio - t.sent, toPhone: now - t.audio, total: now - t.stopped, load: Math.round(OS.loadavg()[0] * 10) / 10 });
+    if (this.list.length > 300) this.list.shift();
+  },
+  view() {
+    const recent = this.list.slice(-20), q = (k, f) => { const a = recent.map((x) => x[k]).filter((v) => v >= 0).sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * f))] : null; };
+    const stages = ['wait', 'pictures', 'send', 'ai', 'toPhone', 'total'];
+    return { cores: OS.cpus().length, loadNow: Math.round(OS.loadavg()[0] * 10) / 10, load: this.load.slice(-120), count: this.list.length,
+      median: Object.fromEntries(stages.map((k) => [k, q(k, 0.5)])), slow: Object.fromEntries(stages.map((k) => [k, q(k, 0.9)])), recent: this.list.slice(-40).reverse(),
+      livePhones: [...sessions.values()].filter((x) => x.ws && x.live).length };
+  },
+};
+setInterval(() => { replySpeed.load.push({ t: Date.now(), v: Math.round(OS.loadavg()[0] * 10) / 10 }); if (replySpeed.load.length > 720) replySpeed.load.shift(); }, 5000);
 const runningAction = () => (session.actions || []).find((a) => a.key === session.activeAction) || null;
 const protocolsNow = () => protocolPrompt({ voice: session.caregiver, action: runningAction() });
 function protocolsView() {
@@ -1188,6 +1209,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, { ok: true, lending: cameraLending.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
+    if (p === '/api/reply-speed') return json(res, replySpeed.view());
     if (p === '/api/signup-talking') return json(res, { talking: signupVoice.talking, summarising: signupVoice.summarising, busy: signupVoice.talking + signupVoice.summarising });   // conversations in progress, and summaries still being written: wait for busy 0 before restarting
     if (p === '/api/participant-profile') {   // ?pid=… (or all people on phones now): the profile, the short text Mother uses, and the rules
       const one = (pid) => { const x = signupFor(pid); if (!x) return null; const sum = x.conversation?.summary || null;
@@ -1872,6 +1894,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/protocols') { res.writeHead(302, { location: '/programs' + (u.search || '') }); return res.end(); }   // Protocols folded into Scores
   if (p === '/signups') p = '/signups.html';
   if (p === '/face-test') p = '/face-test.html';
+  if (p === '/speed') p = '/speed.html';
   if (p === '/schedule') p = '/schedule.html';
   if (p === '/library') p = '/library.html';
   if (p === '/film') p = '/film.html';
@@ -2156,6 +2179,7 @@ function startLive(s, { provider = 'openai', instructions = null, opening = null
       heard: (text) => { transcript(s, 'participant', text, { live: true }); if (safetyHeard(s, text)) return; s.history.push({ role: 'user', content: `Participant: "${text}"` }); },
       said: (text) => { transcript(s, 'ai', text, { u: s.playU, live: true }); s.history.push({ role: 'assistant', content: text }); },
       playedMs: () => (s.playSent || 0) / RATE * 1000,
+      timing: (t) => { s.replyT = t; },   // reply speed (live-agent.js): completed when the first audio goes to the phone
       see: async () => {
         const v = roomObserver.tracking.view(), f = identity.full, now = Date.now();
         const primaryId = v.running ? v.cameraId : roomObserver.config.defaultCameraId;
@@ -2753,7 +2777,7 @@ setInterval(() => {
     if (!s.playT0) {
       if (s.pending.length < RATE * preRollFor(s) * 2 && !s.ttsDone) continue;   // enough made to play to the end without gaps
       s.playT0 = now; s.playSent = 0;
-      if (!s.playStarted) { s.playStarted = true; logEvent('play_start', { id: s.id, u: s.playU }); }
+      if (!s.playStarted) { s.playStarted = true; logEvent('play_start', { id: s.id, u: s.playU }); if (s.replyT?.audio) { replySpeed.record(s, s.replyT); s.replyT = null; } }
     }
     let lead = s.playSent / RATE - (now - s.playT0) / 1000;
     if (lead < 0 && s.pending.length) { s.playT0 = now - (s.playSent / RATE) * 1000; lead = 0; }

@@ -82,12 +82,12 @@ class LiveAgent {
         }
         this.h.speechStarted();
         break;
-      case 'input_audio_buffer.speech_stopped': this.userSpeaking = false; break;
+      case 'input_audio_buffer.speech_stopped': this.userSpeaking = false; this.t = { stopped: Date.now() }; break;   // reply speed: from here
       case 'input_audio_buffer.committed': if (this.ready && !this.userSpeaking) this.respond('speech'); break;
       case 'conversation.item.input_audio_transcription.completed': if (m.transcript?.trim()) this.h.heard(m.transcript.trim()); break;
       case 'response.created': this.responding = true; this.respondedAt = Date.now(); break;
       case 'response.output_item.added': if (m.item?.type === 'message') this.itemId = m.item.id; break;
-      case 'response.output_audio.delta': if (m.delta && !this.cancelled) { this.hadAudio = true; clearTimeout(this.watchdog); this.h.audio(Buffer.from(m.delta, 'base64')); } break;
+      case 'response.output_audio.delta': if (m.delta && !this.cancelled) { if (this.t?.sent && !this.t.audio) { this.t.audio = Date.now(); this.h.timing?.({ ...this.t }); } this.hadAudio = true; clearTimeout(this.watchdog); this.h.audio(Buffer.from(m.delta, 'base64')); } break;
       case 'response.output_audio_transcript.done': if (!this.cancelled && m.transcript?.trim()) this.h.said(m.transcript.trim()); break;
       case 'response.done': {
         clearTimeout(this.watchdog);
@@ -147,8 +147,11 @@ class LiveAgent {
     }
     const generation = this.generation;
     this.busy = true;
+    const timed = reason === 'speech' && this.t?.stopped && !this.t.respond ? this.t : null;
+    if (timed) timed.respond = Date.now();
     try {
       const seen = await this.h.see().catch(() => null);
+      if (timed) { timed.seen = Date.now(); timed.images = seen?.images?.length || 0; }
       if (this.closed || this.userSpeaking || this.h.canSpeak?.()===false || generation !== this.generation) return;
       if (this.scoutImage) {
         this.send({ type: 'conversation.item.delete', item_id: this.scoutImage });
@@ -171,6 +174,7 @@ class LiveAgent {
         this.send({type:'conversation.item.create',item:{id:this.contextItem,type:'message',role:'user',content:[{type:'input_text',text}]}});
       }
       this.request();
+      if (timed) timed.sent = Date.now();
       this.h.log('live_turn', { reason, images: seen?.images?.length || 0 });
     } finally { this.busy = false; this.nextTurn(); }
   }

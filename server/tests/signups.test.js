@@ -53,3 +53,25 @@ test('the emails carry the time, the place and their own link', () => {
   assert.match(emails.schedule({ name: 'Ana' }, page, 'L', [x, { ...x, start: '15:00' }]).text, /Thursday 3 December: 14:00 to 15:45/);
   assert.equal(when(x), 'Thursday 3 December, 14:00–14:45');
 });
+
+test('when people are free, asking them holds the place, and their answer books or frees it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'signups-free-')), s = new Signups(dir);
+  const [a, b] = s.addSlots({ date: '2027-01-21', start: '12:00', end: '15:00', minutes: 90, places: 1 });
+  const add = (name, email) => s.add({ name, email, adult: true, agree: true, contact: true }).signup;
+  const ann = add('Ann', 'ann@example.com'), bo = add('Bo', 'bo@example.com');
+  s.setFree(ann.id, [a.id, b.id, 'nonsense']); s.setFree(bo.id, [a.id]);
+  assert.deepEqual(s.get(ann.id).free, [a.id, b.id]);
+  assert.deepEqual(s.free(a.id).map((x) => x.name), ['Ann', 'Bo']);
+  s.offer(ann.id, a.id, 'Ed');
+  assert.equal(s.held(a.id), 1);
+  assert.deepEqual(s.free(a.id).map((x) => x.name), ['Bo']);
+  assert.throws(() => s.offer(bo.id, a.id, 'Ed'), /full/);   // the one place is held for Ann
+  assert.equal(s.publicView(s.get(ann.id)).offer.id, a.id);
+  s.answer(ann.id, false);   // can't make it: the place is freed, and that session is no longer on her list
+  assert.equal(s.held(a.id), 0); assert.deepEqual(s.get(ann.id).free, [b.id]);
+  s.offer(bo.id, a.id, 'Ed'); s.answer(bo.id, true);
+  assert.equal(s.get(bo.id).booking.slot, a.id); assert.equal(s.get(bo.id).offer, null);
+  s.offer(ann.id, b.id, 'Ed'); s.removeSlot(b.id);   // a session taken off the schedule drops its ask
+  assert.equal(s.get(ann.id).offer, null); assert.deepEqual(s.get(ann.id).free, []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

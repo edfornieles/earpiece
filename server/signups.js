@@ -81,7 +81,10 @@ class Signups {
   // ---- slots ----
   slot(id) { return this.data.slots.find((x) => x.id === id) || null; }
   booked(slotId) { return this.data.signups.filter((s) => s.booking?.slot === slotId); }
-  slots() { return [...this.data.slots].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).map((x) => ({ ...x, taken: this.booked(x.id).length })); }
+  asked(slotId) { return this.data.signups.filter((s) => s.offer?.slot === slotId && s.booking?.slot !== slotId); }
+  free(slotId) { return this.data.signups.filter((s) => (s.free || []).includes(slotId) && s.booking?.slot !== slotId && s.offer?.slot !== slotId); }
+  held(slotId) { return this.booked(slotId).length + this.asked(slotId).length; }   // booked, or asked and not yet answered
+  slots() { return [...this.data.slots].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).map((x) => ({ ...x, taken: this.booked(x.id).length, held: this.held(x.id) })); }
   addSlots({ date, start, end, minutes, places, note }) {
     if (!DATE.test(date || '')) throw Error('Choose a date.');
     if (!TIME.test(start || '')) throw Error('Choose a start time.');
@@ -111,8 +114,36 @@ class Signups {
   removeSlot(id) {
     const x = this.slot(id); if (!x) throw Error('That slot no longer exists.');
     const people = this.booked(id); for (const s of people) s.booking = null;
+    for (const s of this.data.signups) { if (s.offer?.slot === id) s.offer = null; if (s.free) s.free = s.free.filter((y) => y !== id); }
     this.data.slots = this.data.slots.filter((y) => y !== x); this.write(); return { slot: x, unbooked: people };
   }
+  // ---- when people are free, and asking them ----
+  // The sessions they say they could come to (from the sign-up, or changed later from their link).
+  setFree(id, slotIds) {
+    const s = this.get(id); if (!s) throw Error('That sign-up no longer exists.');
+    s.free = [...new Set((Array.isArray(slotIds) ? slotIds : []).map(String))].filter((x) => this.slot(x)).slice(0, 300);
+    s.freeAt = this.iso(); this.write(); return s;
+  }
+  // The team asks them to come to one session: the place is held until they confirm or say they can't.
+  offer(id, slotId, by) {
+    const s = this.get(id), x = this.slot(slotId);
+    if (!s) throw Error('That sign-up no longer exists.');
+    if (!x) throw Error('That session is no longer on the schedule.');
+    if (s.booking?.slot === slotId) throw Error(`${s.name} is already booked into that session.`);
+    if (s.offer?.slot !== slotId && this.held(slotId) >= x.places) throw Error('That session is full (counting people already asked).');
+    s.offer = { slot: slotId, at: this.iso(), by }; this.write(); return s;
+  }
+  withdraw(id) { const s = this.get(id); if (!s) throw Error('That sign-up no longer exists.'); const was = s.offer; s.offer = null; this.write(); return was; }
+  // Their answer to the ask: yes books them in (replacing any earlier booking); no frees the place.
+  answer(id, yes) {
+    const s = this.get(id); if (!s?.offer) throw Error('There is nothing to confirm right now.');
+    const slotId = s.offer.slot, x = this.slot(slotId);
+    if (!x) { s.offer = null; this.write(); throw Error('That session has been taken off the schedule. We will be in touch.'); }
+    if (yes) { s.booking = { slot: slotId, at: this.iso(), by: 'confirmed' }; s.offer = null; }
+    else { s.offer = null; s.free = (s.free || []).filter((y) => y !== slotId); (s.declined ||= []).push({ slot: slotId, at: this.iso() }); }
+    this.write(); return { signup: s, slot: x };
+  }
+
   // Book someone into a slot (they choose it, or the team does). by: 'self' or a team member.
   book(id, slotId, by = 'self') {
     const s = this.get(id), x = this.slot(slotId);
@@ -120,16 +151,16 @@ class Signups {
     if (!x) throw Error('That time is no longer on the schedule. Please choose another.');
     if (s.booking?.slot === slotId) return s;
     if (by === 'self' && x.closed) throw Error('That time is closed. Please choose another.');
-    if (this.booked(slotId).length >= x.places) throw Error('That time has just filled up. Please choose another.');
-    s.booking = { slot: slotId, at: this.iso(), by }; this.write(); return s;
+    if (this.held(slotId) >= x.places && s.offer?.slot !== slotId) throw Error('That time has just filled up. Please choose another.');
+    s.booking = { slot: slotId, at: this.iso(), by }; if (s.offer?.slot === slotId) s.offer = null; this.write(); return s;
   }
   cancel(id, by = 'self') { const s = this.get(id); if (!s) throw Error('That sign-up no longer exists.'); const was = s.booking; s.booking = null; s.cancelledAt = was ? this.iso() : s.cancelledAt; s.cancelledBy = was ? by : s.cancelledBy; this.write(); return { signup: s, was }; }
 
   // What the person's own booking page may see: their own details, and open times with places left (never other people).
   publicView(s) {
-    const mine = s.booking && this.slot(s.booking.slot);
-    return { name: s.name, page: this.page(), booking: mine ? { ...pickSlot(mine) } : null,
-      slots: this.slots().filter((x) => !x.closed || x.id === s.booking?.slot).map((x) => ({ ...pickSlot(x), left: Math.max(0, x.places - x.taken), mine: x.id === s.booking?.slot })) };
+    const mine = s.booking && this.slot(s.booking.slot), asked = s.offer && this.slot(s.offer.slot);
+    return { name: s.name, page: this.page(), booking: mine ? { ...pickSlot(mine) } : null, offer: asked ? { ...pickSlot(asked) } : null, free: s.free || [],
+      slots: this.slots().filter((x) => !x.closed || x.id === s.booking?.slot).map((x) => ({ ...pickSlot(x), left: Math.max(0, x.places - x.held), mine: x.id === s.booking?.slot })) };
   }
 }
 const pickSlot = (x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '' });
@@ -141,15 +172,17 @@ const when = (x) => `${dayName(x.date)}, ${x.start}–${endOf(x)}`;
 // The three emails. Plain text; the booking link is the person's own and lets them change or cancel.
 const emails = {
   received: (s, page, link) => ({ subject: `${page.title}: you are signed up`,
-    text: `Hi ${s.name},\n\nThank you for signing up to take part in Mother. We will email you the schedule soon, with a link to choose a time.\n\nIf you already have the link, you can use it any time:\n${link}\n\nIf you have any questions, just reply to this email.\n\nMother\n` }),
-  schedule: (s, page, link, slots) => ({ subject: `${page.title}: choose your time`,
-    text: `Hi ${s.name},\n\nThe schedule for Mother is ready. Choose the time that suits you here:\n${link}\n\n${slots.length ? 'Times so far:\n' + summarise(slots) + '\n\n' : ''}${page.where ? 'Where: ' + page.where + '\n\n' : ''}The link is just for you: use it to book, change or cancel.\n\nMother\n` }),
+    text: `Hi ${s.name},\n\nThank you for signing up to take part in Mother. We will look at when you said you are free and email you to check a session with you.\n\nYou can change when you are free any time here:\n${link}\n\nIf you have any questions, just reply to this email.\n\nMother\n` }),
+  schedule: (s, page, link, slots) => ({ subject: `${page.title}: when are you free?`,
+    text: `Hi ${s.name},\n\nThe sessions for Mother are on the schedule. Tell us which ones you could come to here, and we will email you to check one with you:\n${link}\n\n${slots.length ? 'Sessions:\n' + summarise(slots) + '\n\n' : ''}${page.where ? 'Where: ' + page.where + '\n\n' : ''}The link is just for you.\n\nMother\n` }),
+  offer: (s, page, link, x) => ({ subject: `${page.title}: are you free on ${dayName(x.date)}?`,
+    text: `Hi ${s.name},\n\nYou said you might be free for this session of Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nWe would love you to come. Please confirm you can make it, or let us know you can't, here:\n${link}\n\nOnce you confirm, you can add it to your calendar from the same page.\n\nMother\n` }),
   booked: (s, page, link, x) => ({ subject: `${page.title}: you are booked for ${dayName(x.date)} at ${x.start}`,
-    text: `Hi ${s.name},\n\nYou are booked to take part in Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nPlease arrive a few minutes early. On the day you will be asked to read and sign the consent form again, and to have your photo taken.\n\nTo change or cancel your time:\n${link}\n\nMother\n` }),
+    text: `Hi ${s.name},\n\nYou are booked to take part in Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nPlease arrive a few minutes early.\n\nAdd it to your calendar, or let us know if you can no longer come:\n${link}\n\nMother\n` }),
 };
 function summarise(slots) {
   const byDay = new Map(); for (const x of slots) byDay.set(x.date, [...(byDay.get(x.date) || []), x]);
   return [...byDay].map(([d, xs]) => `- ${dayName(d)}: ${xs[0].start} to ${endOf(xs.at(-1))}`).join('\n');
 }
 
-module.exports = { Signups, EXPERIENCE, LEVELS, DEFAULT_PAGE, emails, when, dayName };
+module.exports = { Signups, EXPERIENCE, LEVELS, DEFAULT_PAGE, emails, when, dayName, endOf };

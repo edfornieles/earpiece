@@ -63,6 +63,20 @@ button:disabled{opacity:.3;cursor:default}
 .cap.you{color:var(--dim)}
 .done-big{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:10px 0 18px}
 .btn{display:block;text-align:center;font-weight:700;padding:16px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);text-decoration:none;margin:22px 0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two button{margin-top:10px}
+.cam{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column}
+.cam video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.cam-bar{background:var(--paper);padding:12px max(18px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.cam-bar p{margin:0;font-size:14px;color:var(--dim)}.cam-bar button{margin-top:10px}
+.fday{border-top:1px solid var(--ink);padding:12px 0 14px}
+.fday header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.fday header b{font-size:20px;letter-spacing:-.03em}.fday header small{display:block;font-size:13px;color:var(--dim)}
+.fday header button{width:auto;margin:0;padding:6px 10px;font-size:13px;font-weight:400;background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.ftimes{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.ftimes button{margin:0;padding:12px 8px;font-size:15px;background:transparent;color:var(--ink);border:1px solid var(--ink);font-weight:700}
+.ftimes button small{display:block;font-weight:400;font-size:12px}
+.ftimes button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.fweek{font-size:12px;font-weight:700;margin:22px 0 4px;text-transform:uppercase;letter-spacing:.06em}
 .link{font-size:14px;word-break:break-all;border:1px solid var(--hair);padding:10px;margin:8px 0}
 </style></head>
 <body><main>
@@ -75,7 +89,8 @@ button:disabled{opacity:.3;cursor:default}
     <li><b class="n">1</b><span><b>About you</b>Your name and how to reach you.</span></li>
     <li><b class="n">2</b><span><b>Consent</b>Read what taking part involves, and sign.</span></li>
     <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice, then a front and two side photos.</span></li>
-    <li id="li-talk"><b class="n">4</b><span><b>Talk with Mother</b>About ten minutes, spoken, through your phone or computer. Headphones and a quiet place are best.</span></li>
+    <li><b class="n">4</b><span><b>When you're free</b>Choose the sessions you could come to. We'll email you to check one.</span></li>
+    <li id="li-talk"><b class="n">5</b><span><b>Talk with Mother</b>About ten minutes, spoken, through your phone or computer. Headphones and a quiet place are best.</span></li>
   </ol>
   <p class="dim">You need to be 18 or over.</p>
   <button data-go="s-about">Start</button>
@@ -122,14 +137,25 @@ button:disabled{opacity:.3;cursor:default}
   <h1>Your photos</h1>
   <p class="dim" id="photos-why"></p>
   <div class="shot"><h2>Front</h2><p class="dim">Look straight at the camera, whole face visible, even light, only you in the picture.</p>
-    <div class="photo" id="photo-front">No photo yet</div><input type="file" id="cam-front" accept="image/*" capture="user" hidden><button type="button" id="take-front">Take front photo</button></div>
+    <div class="photo" id="photo-front">No photo yet</div><input type="file" id="cam-front" accept="image/*" hidden><div class="two"><button type="button" id="take-front">Take photo</button><button type="button" class="ghost" id="up-front">Upload a photo</button></div></div>
   <div class="shot"><h2>Left side <small class="dim">optional</small></h2><p class="dim">Turn so the camera sees the left side of your face. Ask someone to help if you can.</p>
-    <div class="photo" id="photo-left">No photo yet</div><input type="file" id="cam-left" accept="image/*" capture="user" hidden><button type="button" class="ghost" id="take-left">Take left side photo</button></div>
+    <div class="photo" id="photo-left">No photo yet</div><input type="file" id="cam-left" accept="image/*" hidden><div class="two"><button type="button" class="ghost" id="take-left">Take photo</button><button type="button" class="ghost" id="up-left">Upload a photo</button></div></div>
   <div class="shot"><h2>Right side <small class="dim">optional</small></h2><p class="dim">And the right side.</p>
-    <div class="photo" id="photo-right">No photo yet</div><input type="file" id="cam-right" accept="image/*" capture="user" hidden><button type="button" class="ghost" id="take-right">Take right side photo</button></div>
+    <div class="photo" id="photo-right">No photo yet</div><input type="file" id="cam-right" accept="image/*" hidden><div class="two"><button type="button" class="ghost" id="take-right">Take photo</button><button type="button" class="ghost" id="up-right">Upload a photo</button></div></div>
   <p class="err" id="e-photos" role="alert"></p>
-  <button id="submit" disabled>Sign up</button>
+  <button id="to-free" data-go="s-free" disabled>Next</button>
   <button class="ghost" data-go="s-face">Back</button>
+</section>
+
+<section class="step" id="s-free" hidden>
+  <h1>When are you free?</h1>
+  <p>Tap every session you could come to. We'll email you to check one of them with you before it's confirmed.</p>
+  <p class="dim" id="free-test"></p>
+  <div id="free-days"><p class="dim">Loading the sessions…</p></div>
+  <p class="dim" id="free-count"></p>
+  <p class="err" id="e-free" role="alert"></p>
+  <button id="submit">Sign up</button>
+  <button class="ghost" data-go="s-photos">Back</button>
 </section>
 
 <section class="step" id="s-talk" hidden>
@@ -152,10 +178,12 @@ button:disabled{opacity:.3;cursor:default}
 <section class="step" id="s-done" hidden>
   <div class="done-big" id="done-title">Thank you</div>
   <p id="done-text"></p>
-  <a id="done-book" class="btn" hidden>Choose your session</a>
+  <a id="done-book" class="btn" hidden>Your sessions</a>
   <div id="done-later" hidden><p class="dim">Keep this link to come back and talk with Mother:</p><div class="link" id="done-link"></div></div>
 </section>
 </main>
+<div class="cam" id="cam" hidden role="dialog" aria-label="Camera"><video id="cam-video" playsinline autoplay muted></video>
+  <div class="cam-bar"><p id="cam-tip"></p><button type="button" id="cam-shot">Take photo</button><div class="two"><button type="button" class="ghost" id="cam-flip">Switch camera</button><button type="button" class="ghost" id="cam-cancel">Cancel</button></div></div></div>
 <script src="/signup/audio.js"></script>
 <script>
 (() => {
@@ -164,12 +192,12 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const store = (() => { try { sessionStorage.setItem('_', '1'); return sessionStorage; } catch { return { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} }; } })();
 let info = null, token = new URLSearchParams(location.search).get('t') || null;
 const photos = {};
-const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-talk', 's-done'];
+const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-talk', 's-done'];
 
 function show(id) {
   for (const s of STEPS) $(s).hidden = s !== id;
-  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-talk': 4 }[id];
-  $('count').textContent = n ? `${n} of ${info?.voice === false ? 3 : 4}` : '';
+  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-talk': 5 }[id];
+  $('count').textContent = n ? `${n} of ${info?.voice === false ? 4 : 5}` : '';
   scrollTo(0, 0);
   if (!token && id !== 's-done') store.setItem('step', id);
 }
@@ -210,12 +238,13 @@ function setPhoto(angle, url) {
   photos[angle] = url;
   const box = $('photo-' + angle), img = new Image(); img.src = url; img.alt = angle + ' photo';
   box.replaceChildren(img); box.classList.add('has');
-  $('take-' + angle).textContent = 'Retake ' + (angle === 'front' ? 'front' : angle + ' side') + ' photo';
-  $('submit').disabled = !photos.front;
+  $('take-' + angle).textContent = 'Take it again';
+  $('to-free').disabled = !photos.front;
   try { store.setItem('photo-' + angle, url); } catch {}
 }
 for (const angle of ['front', 'left', 'right']) {
-  $('take-' + angle).onclick = () => $('cam-' + angle).click();
+  $('take-' + angle).onclick = () => openCamera(angle);
+  $('up-' + angle).onclick = () => $('cam-' + angle).click();
   $('cam-' + angle).onchange = () => {
     const input = $('cam-' + angle), f = input.files[0]; if (!f) return;
     $('e-photos').textContent = '';
@@ -231,6 +260,58 @@ for (const angle of ['front', 'left', 'right']) {
   };
   const saved = store.getItem('photo-' + angle); if (saved) setPhoto(angle, saved);
 }
+
+// The camera, in the page (phone or computer); falls back to the device's own camera or file picker.
+const TIPS = { front: 'Look straight at the camera, whole face in the frame.', left: 'Turn so the camera sees the left side of your face.', right: 'Turn so the camera sees the right side of your face.' };
+let camStream = null, camAngle = null, camFacing = 'user';
+async function openCamera(angle) {
+  camAngle = angle; $('e-photos').textContent = '';
+  if (!navigator.mediaDevices?.getUserMedia) { $('cam-' + angle).setAttribute('capture', 'user'); return $('cam-' + angle).click(); }
+  try {
+    closeCamera(true);
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: camFacing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: false });
+    $('cam-video').srcObject = camStream; $('cam-video').style.transform = camFacing === 'user' ? 'scaleX(-1)' : '';
+    $('cam-tip').textContent = TIPS[angle]; $('cam').hidden = false;
+  } catch (err) {
+    $('e-photos').textContent = /denied|ermission|NotAllowed/i.test(err.name + err.message) ? 'The camera was not allowed. Allow it in your browser settings, or use Upload a photo.' : 'The camera could not start. Use Upload a photo instead.';
+  }
+}
+function closeCamera(keepOpen) { if (camStream) camStream.getTracks().forEach((t) => t.stop()); camStream = null; if (!keepOpen) $('cam').hidden = true; }
+$('cam-shot').onclick = () => {
+  const v = $('cam-video'); if (!v.videoWidth) return;
+  const k = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+  const g = c.getContext('2d'); if (camFacing === 'user') { g.translate(c.width, 0); g.scale(-1, 1); }   // keep it as they saw it
+  g.drawImage(v, 0, 0, c.width, c.height); setPhoto(camAngle, c.toDataURL('image/jpeg', .86)); closeCamera();
+};
+$('cam-flip').onclick = () => { camFacing = camFacing === 'user' ? 'environment' : 'user'; openCamera(camAngle); };
+$('cam-cancel').onclick = () => closeCamera();
+
+// When they are free: every open session, grouped by week and day; tap sessions, or a whole day.
+const free = new Set((store.getItem('free') || '').split(',').filter(Boolean));
+const dayLabel = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const endT = (x) => { const m = +x.start.slice(0, 2) * 60 + +x.start.slice(3) + x.minutes; return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+function renderFree() {
+  const slots = (info?.slots || []), days = [...new Set(slots.map((x) => x.date))];
+  for (const id of [...free]) if (!slots.some((x) => x.id === id)) free.delete(id);
+  let week = '';
+  $('free-days').innerHTML = days.map((d) => {
+    const xs = slots.filter((x) => x.date === d), note = xs.find((x) => x.note)?.note || '', all = xs.every((x) => free.has(x.id));
+    const w = /test/i.test(note) ? 'Testing days' : /opening/i.test(note) ? 'Opening weekend' : 'The exhibition';
+    const head = w !== week ? `<div class="fweek">${esc(w)}</div>` : ''; week = w;
+    return `${head}<div class="fday"><header><span><b>${esc(dayLabel(d))}</b>${note ? `<small>${esc(note)}</small>` : ''}</span><button type="button" data-day="${d}">${all ? 'Clear day' : xs.length === 2 ? 'Full day' : 'Whole day'}</button></header>
+      <div class="ftimes">${xs.map((x) => `<button type="button" data-id="${x.id}" aria-pressed="${free.has(x.id)}"${!x.left && !free.has(x.id) ? ' disabled' : ''}>${x.start}–${endT(x)}<small>${!x.left ? 'full' : xs.length === 2 ? (x === xs[0] ? 'half day' : 'half day') : ''}</small></button>`).join('')}</div></div>`;
+  }).join('') || '<p class="dim">There are no sessions to choose from yet. Sign up anyway, and we will email you when there are.</p>';
+  $('free-count').textContent = free.size ? `${free.size} session${free.size === 1 ? '' : 's'} chosen.` : '';
+  $('free-test').textContent = slots.some((x) => /test/i.test(x.note)) ? 'The first days are for testing the system with us: come for a full day or a half day.' : '';
+  store.setItem('free', [...free].join(','));
+}
+$('free-days').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.id) free.has(b.dataset.id) ? free.delete(b.dataset.id) : free.add(b.dataset.id);
+  if (b.dataset.day) { const xs = info.slots.filter((x) => x.date === b.dataset.day && (x.left || free.has(x.id))), all = xs.every((x) => free.has(x.id)); xs.forEach((x) => all ? free.delete(x.id) : free.add(x.id)); }
+  $('e-free').textContent = ''; renderFree();
+});
 
 function markdown(src) {
   const inline = (x) => esc(x).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
@@ -249,17 +330,19 @@ $('consent').onscroll = () => { const c = $('consent'); if (c.scrollTop + c.clie
 
 $('submit').onclick = async () => {
   for (const [w, step] of [['about', 's-about'], ['consent', 's-consent'], ['face', 's-face']]) { const e = check(w); if (e) { show(step); $('e-' + w).textContent = e; return; } }
-  const b = $('submit'); b.disabled = true; b.textContent = 'Signing up…'; $('e-photos').textContent = '';
+  if (!photos.front) { show('s-photos'); $('e-photos').textContent = 'Please take a front photo.'; return; }
+  if (info?.slots?.length && !free.size) { $('e-free').textContent = 'Choose at least one session you could come to.'; return; }
+  const b = $('submit'); b.disabled = true; b.textContent = 'Signing up…'; $('e-free').textContent = '';
   try {
     const r = await fetch('/signup/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: $('pronouns').value.trim(), website: $('website').value,
-      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos, version: info?.version }) });
+      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos, free: [...free], version: info?.version }) });
     const d = await r.json();
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
     history.replaceState(null, '', '/signup/?t=' + encodeURIComponent(token));
-    if (d.voice) show('s-talk'); else done(`You're signed up, ${d.name}. Now choose the session you would like to come to.`);
-  } catch (err) { $('e-photos').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
+    if (d.voice) show('s-talk'); else done(`You're signed up, ${d.name}. We'll email you to check a session with you. You can change when you're free any time.`);
+  } catch (err) { $('e-free').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
 };
 function done(text, later) {
   $('done-text').textContent = text;
@@ -321,7 +404,7 @@ async function startTalk() {
     const wait = Math.max(0, (endAt - ctx.currentTime) * 1000) + 300;   // let Mother finish her last words
     setTimeout(() => {
       try { mic.stream.getTracks().forEach((t) => t.stop()); ctx.close(); } catch {}
-      if (finished) done('Thank you for talking with Mother. Now choose the session you would like to come to.');
+      if (finished) done("Thank you for talking with Mother. We'll email you to check a session with you. You can change when you're free any time.");
       else if ($('e-talk').textContent) backToStart('Try again');
       else backToStart('Talk again', 'The conversation stopped before the end. You can pick it up again.');
     }, wait);
@@ -335,13 +418,13 @@ function tick() {
 }
 $('talk-start').onclick = startTalk;
 $('talk-end').onclick = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'end' })); };
-$('talk-later').onclick = () => done('You\'re signed up. Choose your session now. You can talk with Mother any time before the day.', true);
+$('talk-later').onclick = () => done("You're signed up. We'll email you to check a session with you. You can talk with Mother any time before the day.", true);
 
 // ---------- start ----------
 fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
   info = d;
   $('title').textContent = d.page.title || 'Take part'; $('intro').textContent = d.page.intro + (d.page.where ? ' Where: ' + d.page.where : '');
-  $('consent').innerHTML = markdown(d.consent);
+  $('consent').innerHTML = markdown(d.consent); renderFree();
   if (!d.voice) $('li-talk').hidden = true;
   if (token) {   // came back with their link
     const me = await fetch('/signup/api/me?t=' + encodeURIComponent(token)).then((r) => r.json());

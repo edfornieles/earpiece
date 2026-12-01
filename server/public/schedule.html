@@ -15,13 +15,15 @@
   .slot .c { font-size:12px; font-variant-numeric:tabular-nums; }
   .slot .who { font-size:12px; overflow-wrap:anywhere; min-height:1.2em; }
   .slot.full .c { font-weight:700; } .slot.closed { opacity:.45; }
+  .slot .asked { display:block; font-style:normal; } .slot .asked i { font-style:normal; font-size:11px; border:1px solid currentColor; padding:0 4px; } .slot .asked button { font-size:11px; padding:0 5px; width:auto; margin:0; }
+  .slot .ask { display:flex; flex-direction:column; gap:4px; } .slot .ask button { font-size:11px; padding:4px 6px; width:100%; margin:0; }
   .slot .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; } .slot .acts button, .slot select { font-size:11px; padding:3px 6px; width:auto; margin:0; max-width:100%; }
   .addslots { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; align-items:end; } .addslots label { margin:0 0 4px; font-size:12px; } .addslots input { margin:0; }
   .tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 0; }
   #waiting { list-style:none; padding:0; margin:10px 0 0; } #waiting li { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px; align-items:start; padding:8px 0; border-top:1px solid var(--line, #d6d6d0); font-size:14px; }
   #waiting li input { width:auto; margin:3px 0 0; } #waiting li small { display:block; font-size:12px; } #waiting li select { font-size:12px; padding:4px 6px; margin:4px 0 0; width:100%; }
 </style></head><body>
-<header class="pagehead"><div><div class="eyebrow">Setup</div><h1>Schedule</h1><p>The sessions of the show. People book a session from the link at the end of their sign-up, or from the email you send them; you can also book people in here.</p></div></header>
+<header class="pagehead"><div><div class="eyebrow">Setup</div><h1>Schedule</h1><p>The sessions of the show. When people sign up they say which sessions they could come to. Pick someone who is free for a session and press Check availability: they get an email to confirm, and can add it to their calendar.</p></div></header>
 <main><div id="notice" class="notice" role="status"></div>
 <section class="panel"><div class="sum" id="sum"></div></section>
 <div class="sc-grid">
@@ -41,7 +43,7 @@
   <section class="panel">
     <h2>Not booked yet</h2>
     <p class="hint" id="wcount"></p>
-    <div class="tools"><button id="selall">Select all</button><button id="invite" class="primary" disabled>Email them the schedule</button></div>
+    <div class="tools"><button id="selall">Select all</button><button id="invite" class="primary" disabled>Email: tell us when you are free</button></div>
     <ul id="waiting"></ul>
   </section>
 </div></main>
@@ -63,18 +65,18 @@ function render() {
     const slots = data.slots.filter((x) => x.date === d), note = slots.find((x) => x.note)?.note || '';
     return `<div class="day ${/opening/i.test(note) ? 'opening' : ''}"><div class="dlabel"><b>${fmt(d, { day: 'numeric' })}</b><span>${esc(fmt(d, { weekday: 'short', month: 'short' }))}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>
       <div class="slots">${slots.map((x) => `<div class="slot ${x.closed ? 'closed' : ''} ${x.taken >= x.places ? 'full' : ''}" data-id="${x.id}">
-        <span class="t">${x.start}–${endOf(x)}</span><span class="c">${x.closed ? 'Closed · ' : ''}${x.taken} of ${x.places} booked</span>
-        <span class="who">${esc(x.people.map((p) => p.name).join(', '))}</span>
-        ${!x.closed && x.taken < x.places && waiting.length ? `<select class="bookin" aria-label="Book someone into ${esc(x.label)}"><option value="">Book someone in…</option>${waiting.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : ''}
+        <span class="t">${x.start}–${endOf(x)}</span><span class="c">${x.closed ? 'Closed · ' : ''}${x.taken} of ${x.places} confirmed${x.asked.length ? ` · ${x.asked.length} asked` : ''}</span>
+        <span class="who">${x.people.map((p) => `<b>${esc(p.name)}</b>`).join(', ')}${x.asked.map((p) => `<span class="asked">${esc(p.name)} <i>asked</i> <button class="withdraw" data-sid="${p.id}" title="Stop asking ${esc(p.name)}, and free the place">×</button></span>`).join('')}</span>
+        ${!x.closed && x.held < x.places ? `<span class="ask"><select class="pick" aria-label="Who to ask for ${esc(x.label)}"><option value="">${x.free.length ? `Free: ${x.free.length} ${x.free.length === 1 ? 'person' : 'people'}…` : 'Nobody free yet…'}</option>${x.free.map((p) => `<option value="${p.id}">${esc(p.name)}${p.booked ? ' (booked ' + esc(p.booked) + ')' : ''}</option>`).join('')}${(() => { const others = waiting.filter((w) => !x.free.some((f) => f.id === w.id) && !x.asked.some((a) => a.id === w.id)); return others.length ? `<optgroup label="Not free for this, no session yet">${others.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('')}</optgroup>` : ''; })()}</select><button class="check primary" disabled>Check availability</button></span>` : ''}
         <span class="acts"><button class="toggle" title="${x.closed ? 'Open it for booking' : 'Stop new bookings'}">${x.closed ? 'Open' : 'Close'}</button><button class="rm" title="Remove this session">Remove</button></span></div>`).join('')}</div></div>`;
   }).join('')}</div>`).join('') || '<p class="hint">No sessions yet. Add them below.</p>';
   $('wcount').textContent = waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'person has' : 'people have'} signed up without a session.` : 'Everyone who signed up has a session.';
   $('waiting').innerHTML = waiting.map((s) => `<li data-id="${s.id}"><input type="checkbox" class="sel" ${sel.has(s.id) ? 'checked' : ''} aria-label="Select ${esc(s.name)}">
-    <div><b>${esc(s.name)}</b><small>${esc(s.email)}${s.invitedAt ? ' · schedule sent ' + new Date(s.invitedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</small>
-    <select class="book" aria-label="Book ${esc(s.name)} into a session"><option value="">Book into…</option>${data.slots.filter((x) => !x.closed && x.taken < x.places).map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select></div></li>`).join('');
+    <div><b>${esc(s.name)}</b><small>${s.offer ? 'Asked about ' + esc(s.offer.when) + ' · waiting for them' : s.free ? `Free for ${s.free} session${s.free === 1 ? '' : 's'}` : 'Has not said when they are free'}${s.invitedAt ? ' · emailed ' + new Date(s.invitedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</small>
+    <button class="copylink link" title="Their private page: when they are free, and confirming a session">Copy their link</button></div></li>`).join('');
   for (const id of [...sel]) if (!waiting.some((s) => s.id === id)) sel.delete(id);
   $('invite').disabled = !sel.size || !data.mail.configured;
-  $('invite').textContent = sel.size ? `Email the schedule to ${sel.size}` : 'Email them the schedule';
+  $('invite').textContent = sel.size ? `Email ${sel.size}: tell us when you are free` : 'Email: tell us when you are free';
   $('invite').title = data.mail.configured ? '' : 'Set up email on the Team page first';
 }
 async function act(body) {
@@ -88,17 +90,25 @@ function book(id, slot) {
   const email = data.mail.configured && confirm(`Book ${s.name} into ${x.label}.\n\nEmail them a confirmation? (Cancel = book without emailing)`);
   act({ op: 'book', id, slot, email });
 }
-$('days').addEventListener('change', (e) => { const el = e.target.closest('.slot'); if (e.target.matches('.bookin') && e.target.value) book(e.target.value, el.dataset.id); });
+$('days').addEventListener('change', (e) => { if (e.target.matches('.pick')) e.target.closest('.ask').querySelector('.check').disabled = !e.target.value; });
+// "Check availability": email them to confirm this session (their place is held until they answer)
+async function ask(id, slot) {
+  const s = data.signups.find((x) => x.id === id), x = data.slots.find((y) => y.id === slot); if (!s || !x) return;
+  const r = await act({ op: 'offer', id, slot });
+  if (r?.link && !data.mail.configured) navigator.clipboard?.writeText(r.link).then(() => toast(`Email is not set up. ${s.name}'s link is copied: send it to them.`), () => {});
+}
 $('days').addEventListener('click', (e) => {
   const el = e.target.closest('.slot'); if (!el) return; const x = data.slots.find((y) => y.id === el.dataset.id);
+  if (e.target.matches('.check')) { const v = el.querySelector('.pick').value; if (v) ask(v, x.id); return; }
+  if (e.target.matches('.withdraw')) { const p = x.asked.find((a) => a.id === e.target.dataset.sid); if (confirm(`Stop asking ${p.name} about ${x.label}? The place is freed. (They are not emailed.)`)) act({ op: 'withdraw', id: p.id }); return; }
   if (e.target.matches('.toggle')) act({ op: 'editSlot', id: x.id, closed: !x.closed });
   if (e.target.matches('.rm') && confirm(`Remove ${x.label}?${x.people.length ? `\n\n${x.people.map((p) => p.name).join(', ')} will no longer have a session (they are not emailed).` : ''}`)) act({ op: 'removeSlot', id: x.id });
 });
 $('waiting').addEventListener('change', (e) => {
   const li = e.target.closest('li[data-id]'); if (!li) return;
   if (e.target.matches('.sel')) { e.target.checked ? sel.add(li.dataset.id) : sel.delete(li.dataset.id); render(); }
-  if (e.target.matches('.book') && e.target.value) book(li.dataset.id, e.target.value);
 });
+$('waiting').addEventListener('click', (e) => { const li = e.target.closest('li[data-id]'); if (li && e.target.matches('.copylink')) { const s = data.signups.find((x) => x.id === li.dataset.id); navigator.clipboard.writeText(s.link).then(() => toast(`${s.name}'s link copied. It is private to them.`)); } });
 $('selall').onclick = () => { data.signups.filter((s) => !s.booking).forEach((s) => sel.add(s.id)); render(); };
 $('invite').onclick = () => {
   const people = data.signups.filter((s) => sel.has(s.id)), again = people.filter((s) => s.invitedAt).length;

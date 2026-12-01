@@ -404,7 +404,7 @@ const { SequenceStore } = require('./sequences');
 const sequenceStore = new SequenceStore(path.join(__dirname, 'sequences.json'));
 // Sign-ups and the schedule (signups.js): the public sign-up page, the team's schedule, and each person's
 // private booking page. Emails go through the same Gmail sender as the team welcome.
-const { Signups, EXPERIENCE, LEVELS, emails: signupEmails, when: slotWhen } = require('./signups');
+const { Signups, EXPERIENCE, LEVELS, emails: signupEmails, when: slotWhen, endOf: signupEnd } = require('./signups');
 const signups = new Signups(path.join(__dirname, 'participants'));
 const signupBase = () => String(process.env.SIGNUP_URL || process.env.PUBLIC_URL || phoneBase || `http://localhost:${PORT}`).replace(/\/+$/, '');
 const bookLink = (s) => `${signupBase()}/signup/book?t=${s.token}`;
@@ -431,7 +431,20 @@ async function signupPage(req, res, u, p) {
     if (SIGNUP_FILES[p]) { res.writeHead(200, { 'content-type': p.endsWith('.css') ? 'text/css' : 'text/javascript', 'cache-control': 'no-cache' }); return fs.createReadStream(path.join(PUB, SIGNUP_FILES[p])).pipe(res); }
     if (p === '/signup/book') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'book.html')).pipe(res); }
     if (p === '/signup/api/booking') return signupApi(req, res, u, '/signup-api/booking');
-    if (p === '/signup/api/info') { const c = registry.consent(); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available() }); }
+    if (p === '/signup/api/calendar') {   // their confirmed session as a calendar file
+      const s = signups.byToken(u.searchParams.get('t')), x = s?.booking && signups.slot(s.booking.slot);
+      if (!x) { res.writeHead(404); return res.end('No confirmed session.'); }
+      const t = (d, hm) => d.replace(/-/g, '') + 'T' + hm.replace(':', '') + '00', where = signups.page().where || '';
+      const esc = (v) => String(v).replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+      const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mother//Sign-up//EN', 'BEGIN:VTIMEZONE', 'TZID:Europe/London',
+        'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0000', 'TZOFFSETTO:+0100', 'TZNAME:BST', 'DTSTART:19700329T010000', 'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+        'BEGIN:STANDARD', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0000', 'TZNAME:GMT', 'DTSTART:19701025T020000', 'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD', 'END:VTIMEZONE', 'BEGIN:VEVENT', `UID:${x.id}-${s.id}@mother`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+        `DTSTART;TZID=Europe/London:${t(x.date, x.start)}`, `DTEND;TZID=Europe/London:${t(x.date, signupEnd(x))}`, `SUMMARY:${esc('Mother' + (x.note ? ' (' + x.note + ')' : ''))}`,
+        ...(where ? [`LOCATION:${esc(where)}`] : []), `DESCRIPTION:${esc('Your session of Mother. Please arrive a few minutes early. Your page: ' + bookLink(s))}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+      res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'attachment; filename="mother.ics"' }); return res.end(ics);
+    }
+    if (p === '/signup/api/info') { const c = registry.consent(), today = new Date().toISOString().slice(0, 10); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available(),
+      slots: signups.slots().filter((x) => !x.closed && x.date >= today).map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', left: Math.max(0, x.places - x.held) })) }); }
     if (p === '/signup/api/me') {   // coming back with their link: who they are and whether they have talked with Mother
       const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid. Please sign up again.' }, 404);
       return json(res, { name: s.name, talked: !!s.conversation, finished: !!s.conversation?.finished, voice: signupVoice.available() });
@@ -448,6 +461,7 @@ async function signupPage(req, res, u, p) {
       const { signup, isNew } = signups.add({ ...d, experience: {} }, registry.consent());
       const x = registry.add({ name: signup.name, email: signup.email, face: d.face, signature, photos, ip });
       signups.link(signup.id, { pid: x.pid, face: d.face });
+      if (Array.isArray(d.free)) signups.setFree(signup.id, d.free);
       hits.push(Date.now()); signupHits.set(ip, hits);
       logWho('signup', { who: signup.name, again: !isNew, face: d.face, pid: x.pid });
       toControls({ type: 'registry', list: recentRegs() });
@@ -478,9 +492,14 @@ async function signupApi(req, res, u, p) {
       if (!s) return json(res, { error: 'This link does not work any more. Reply to our email and we will send you a new one.' }, 404);
       if (req.method === 'POST') {
         const d = await readBody(req, 5e3);
-        if (d.op === 'book') { signups.book(s.id, String(d.slot || '')); const x = signups.slot(s.booking.slot); logWho('booking', { who: s.name, slot: slotWhen(x), by: 'themselves' }); mailSignup(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked'); }
+        if (d.op === 'free') { signups.setFree(s.id, d.slots); logWho('signup_free', { who: s.name, sessions: s.free.length }); }
+        else if (d.op === 'confirm' || d.op === 'decline') {
+          const { slot: x } = signups.answer(s.id, d.op === 'confirm');
+          logWho(d.op === 'confirm' ? 'booking' : 'booking_declined', { who: s.name, slot: slotWhen(x), by: 'themselves' });
+          if (d.op === 'confirm') mailSignup(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
+        }
         else if (d.op === 'cancel') { if (signups.cancel(s.id).was) logWho('booking_cancelled', { who: s.name, by: 'themselves' }); }
-        else throw Error('Choose a time.');
+        else throw Error('Something went wrong. Please reload the page.');
       }
       return json(res, { ...signups.publicView(s), mail: mailOn() });
     }
@@ -493,8 +512,8 @@ async function signupsView() {
   return {
     signups: signups.list().map((s) => { const x = s.booking && signups.slot(s.booking.slot);
       return { id: s.id, name: s.name, email: s.email, phone: s.phone, pronouns: s.pronouns, experience: s.experience, availability: s.availability, access: s.access, heard: s.heard, notes: s.notes,
-        createdAt: s.createdAt, invitedAt: s.invitedAt, booking: x ? { slot: x.id, when: slotWhen(x), by: s.booking.by } : null, cancelledAt: s.cancelledAt || null, registered: regs.has(s.email), link: bookLink(s), face: s.face ?? null, talk: s.conversation || null, talks: (s.conversations || []).length }; }),
-    slots: signups.slots().map((x) => ({ ...x, label: slotWhen(x), people: signups.booked(x.id).map((s) => ({ id: s.id, name: s.name })) })),
+        createdAt: s.createdAt, invitedAt: s.invitedAt, booking: x ? { slot: x.id, when: slotWhen(x), by: s.booking.by } : null, cancelledAt: s.cancelledAt || null, registered: regs.has(s.email), link: bookLink(s), face: s.face ?? null, talk: s.conversation || null, talks: (s.conversations || []).length, free: (s.free || []).length, offer: s.offer ? { slot: s.offer.slot, at: s.offer.at, when: signups.slot(s.offer.slot) ? slotWhen(signups.slot(s.offer.slot)) : '' } : null }; }),
+    slots: signups.slots().map((x) => ({ ...x, label: slotWhen(x), people: signups.booked(x.id).map((s) => ({ id: s.id, name: s.name })), asked: signups.asked(x.id).map((s) => ({ id: s.id, name: s.name, at: s.offer.at })), free: signups.free(x.id).map((s) => ({ id: s.id, name: s.name, booked: s.booking ? slotWhen(signups.slot(s.booking.slot) || {}) : '' })) })),
     page: signups.page(), mail: { configured: mailOn(), from: MAIL.user }, url, qr: await QRCode.toString(url, { type: 'svg', margin: 1 }), experience: EXPERIENCE, levels: LEVELS,
   };
 }
@@ -509,6 +528,13 @@ async function signupsAction(d, who) {
     const sent = d.email !== false && await mailSignup(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
     return { message: `${s.name}: ${slotWhen(x)}${sent ? '. Confirmation emailed.' : ''}` };
   } else if (d.op === 'cancel') { const r = signups.cancel(d.id, by); if (r.was) logWho('booking_cancelled', { who: r.signup.name, by }); }
+  else if (d.op === 'offer') {   // "Check availability": ask them to confirm this session
+    const s = signups.offer(d.id, String(d.slot || ''), by), x = signups.slot(d.slot);
+    logWho('booking_asked', { who: s.name, slot: slotWhen(x), by });
+    const sent = await mailSignup(s, signupEmails.offer(s, signups.page(), bookLink(s), x), 'offer');
+    return { message: sent ? `Asked ${s.name} by email` : `Held a place for ${s.name}. Email is not set up: copy their link and send it to them.`, link: bookLink(s) };
+  }
+  else if (d.op === 'withdraw') { const s = signups.get(d.id), was = signups.withdraw(d.id); if (was) logWho('booking_ask_withdrawn', { who: s.name, by }); }
   else if (d.op === 'notes') signups.update(d.id, { notes: d.notes });
   else if (d.op === 'resummarise') { const x = signups.get(d.id); if (!x) throw Error('That sign-up no longer exists.'); await signupVoice.resummarise(x); return { message: 'Summarised' }; }
   else if (d.op === 'remove') logWho('signup_removed', { who: signups.remove(d.id).name, by });

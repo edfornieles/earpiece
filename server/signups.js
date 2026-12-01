@@ -73,6 +73,15 @@ class Signups {
     if (c.summary) s.conversation = { at: c.at, finished: !!c.finished, summary: c.summary };
     this.write(); return s;
   }
+  // Safety from the sign-up conversation: the principles they ticked, and their limits checklist.
+  setSafety(id, { principle, limits, allergies }) {
+    const s = this.get(id); if (!s) return null;
+    s.safety ||= { principles: {}, limits: {}, allergies: '' };
+    if (principle) s.safety.principles[principle] = this.iso();
+    if (limits) { s.safety.limits = limits; s.safety.limitsAt = this.iso(); }
+    if (allergies != null) s.safety.allergies = allergies;
+    this.write(); return s;
+  }
   // The full sign-up (/signup/) also registers them (registry.js: signed consent, photos, face matching): link the two.
   link(id, { pid, face }) { const s = this.get(id); if (!s) return null; s.pid = pid; s.face = !!face; this.write(); return s; }
   markInvited(id) { const s = this.get(id); if (s) { s.invitedAt = this.iso(); this.write(); } return s; }

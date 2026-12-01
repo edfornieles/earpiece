@@ -61,6 +61,15 @@ button:disabled{opacity:.3;cursor:default}
 .cap{padding:10px 0;border-bottom:1px solid var(--hair);font-size:17px;line-height:1.35}
 .cap small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px}
 .cap.you{color:var(--dim)}
+.pcard{border:2px solid var(--ink);padding:12px 14px;margin:10px 0}.pcard b{display:block;font-size:20px;letter-spacing:-.03em}.pcard p{margin:4px 0 0;font-size:15px}
+.pcard.ticked{border-width:1px;color:var(--dim)}.pcard.ticked b{color:var(--ink)}.pcard.now{outline:3px solid var(--ink);outline-offset:2px}
+#limits.now{outline:3px solid var(--ink);outline-offset:6px}
+#live{margin:14px 0}#safety-voice .captions{min-height:0}
+.lrow{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 0;border-top:1px solid var(--hair);font-size:15px}
+.lopts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--ink)}
+.lopts label{display:flex;justify-content:center;align-items:center;padding:8px 4px;font-size:13px;font-weight:700;cursor:pointer;position:relative}
+.lopts label+label{border-left:1px solid var(--ink)}.lopts input{position:absolute;opacity:0;pointer-events:none}
+.lopts label:has(input:checked){background:var(--ink);color:var(--paper)}.lopts label:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
 .done-big{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:10px 0 18px}
 .btn{display:block;text-align:center;font-weight:700;padding:16px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);text-decoration:none;margin:22px 0}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two button{margin-top:10px}
@@ -90,7 +99,8 @@ button:disabled{opacity:.3;cursor:default}
     <li><b class="n">2</b><span><b>Consent</b>Read what taking part involves, and sign.</span></li>
     <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice, then a front and two side photos.</span></li>
     <li><b class="n">4</b><span><b>When you're free</b>Choose the sessions you could come to. We'll email you to check one.</span></li>
-    <li id="li-talk"><b class="n">5</b><span><b>Talk with Mother</b>About ten minutes, spoken, through your phone or computer. Headphones and a quiet place are best.</span></li>
+    <li><b class="n">5</b><span><b>Safety</b>Mother talks you through how we keep you safe, and you tick each part.</span></li>
+    <li id="li-talk"><b class="n">6</b><span><b>Talk with Mother</b>About the project, then about you. About fifteen minutes in all, spoken. Headphones and a quiet place are best.</span></li>
   </ol>
   <p class="dim">You need to be 18 or over.</p>
   <button data-go="s-about">Start</button>
@@ -158,22 +168,35 @@ button:disabled{opacity:.3;cursor:default}
   <button class="ghost" data-go="s-photos">Back</button>
 </section>
 
+<section class="step" id="s-safety" hidden>
+  <h1>Safety</h1>
+  <p>Mother, the voice you will hear in the earpiece, will talk you through how we keep you safe. Tick each one when you are happy with it.</p>
+  <div id="safety-voice"></div>
+  <div id="principles"></div>
+  <p class="err" id="e-safety" role="alert"></p>
+  <button id="safety-next" disabled>Next</button>
+</section>
+
 <section class="step" id="s-talk" hidden>
   <h1>Talk with Mother</h1>
+  <p>Now Mother will tell you about the project, and then get to know you. Her questions are direct; you can pass on any of them.</p>
+  <div id="talk-voice"></div>
+  <button class="ghost" id="talk-later">Talk later</button>
+</section>
+
+<div id="live-home" hidden><div id="live">
   <div id="talk-before">
-    <p>Mother is the voice you will hear in the earpiece. Before the day, she would like to meet you: who you are, what the project is, and how to keep you safe and comfortable.</p>
-    <p class="dim">About ten minutes. Use headphones if you can, somewhere quiet. Just talk; you can pass on any question, and you can stop at any time. Your browser will ask to use your microphone. The conversation is recorded and kept with your sign-up.</p>
-    <button id="talk-start">Start talking</button>
-    <button class="ghost" id="talk-later">Talk later</button>
+    <p class="dim" id="before-text">Use headphones if you can, somewhere quiet. Your browser will ask to use your microphone. The conversation is recorded and kept with your sign-up, and you can stop at any time.</p>
+    <button id="talk-start">Start talking with Mother</button>
   </div>
   <div id="talk-live" hidden>
-    <div class="talk-parts" id="talk-parts"><div data-part="you"><b>1</b>You</div><div data-part="project"><b>2</b>The project</div><div data-part="safety"><b>3</b>Safety</div></div>
+    <div class="talk-parts" id="talk-parts"><div data-part="safety"><b>1</b>Safety</div><div data-part="project"><b>2</b>The project</div><div data-part="you"><b>3</b>You</div></div>
     <div class="state" id="state"><i></i><b id="state-text">Connecting…</b></div>
     <div class="captions" id="captions" aria-live="polite"></div>
     <button class="ghost" id="talk-end">End the conversation</button>
   </div>
   <p class="err" id="e-talk" role="alert"></p>
-</section>
+</div></div>
 
 <section class="step" id="s-done" hidden>
   <div class="done-big" id="done-title">Thank you</div>
@@ -192,12 +215,15 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const store = (() => { try { sessionStorage.setItem('_', '1'); return sessionStorage; } catch { return { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} }; } })();
 let info = null, token = new URLSearchParams(location.search).get('t') || null;
 const photos = {};
-const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-talk', 's-done'];
+const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-safety', 's-talk', 's-done'];
 
 function show(id) {
   for (const s of STEPS) $(s).hidden = s !== id;
-  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-talk': 5 }[id];
-  $('count').textContent = n ? `${n} of ${info?.voice === false ? 4 : 5}` : '';
+  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-safety': 5, 's-talk': 6 }[id];
+  $('count').textContent = n ? `${n} of ${info?.voice === false ? 5 : 6}` : '';
+  // the conversation panel goes with whichever page is showing (one conversation across Safety and Talk)
+  if (id === 's-safety') $('safety-voice').append($('live')); else if (id === 's-talk') $('talk-voice').append($('live'));
+  if (id === 's-safety') $('live').hidden = !info?.voice;
   scrollTo(0, 0);
   if (!token && id !== 's-done') store.setItem('step', id);
 }
@@ -341,7 +367,7 @@ $('submit').onclick = async () => {
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
     history.replaceState(null, '', '/signup/?t=' + encodeURIComponent(token));
-    if (d.voice) show('s-talk'); else done(`You're signed up, ${d.name}. We'll email you to check a session with you. You can change when you're free any time.`);
+    renderSafety(); show('s-safety');
   } catch (err) { $('e-free').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
 };
 function done(text, later) {
@@ -349,6 +375,37 @@ function done(text, later) {
   $('done-later').hidden = !later; if (later) $('done-link').textContent = location.href;
   if (token) { $('done-book').href = '/signup/book?t=' + encodeURIComponent(token); $('done-book').hidden = false; }
   show('s-done');
+}
+
+// ---------- safety: tick each principle, fill in the limits (works with or without Mother) ----------
+let safety = { principles: {}, limits: {}, allergies: '' };
+const sendWs = (o) => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)); };
+const saveSafety = (body) => fetch('/signup/api/safety?t=' + encodeURIComponent(token), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+function renderSafety() {
+  $('principles').innerHTML = (info.principles || []).map((x) => `<div class="pcard ${safety.principles[x.id] ? 'ticked' : ''}" id="pr-${x.id}"><b>${esc(x.title)}</b><p>${esc(x.text)}</p>
+    <label class="check"><input type="checkbox" data-p="${x.id}" ${safety.principles[x.id] ? 'checked' : ''}> I understand</label></div>`).join('');
+  safetyState();
+}
+function safetyState() {
+  const ps = info.principles || [], ticked = ps.filter((x) => safety.principles[x.id]).length;
+  $('safety-next').disabled = ticked < ps.length;
+  $('safety-next').textContent = ticked < ps.length ? `Tick each one (${ps.length - ticked} to go)` : 'Next';
+}
+$('principles').addEventListener('change', (e) => {
+  const id = e.target.dataset.p; if (!id) return;
+  if (!e.target.checked) { e.target.checked = true; return; }   // once understood, it stays ticked
+  safety.principles[id] = true; $('pr-' + id).classList.add('ticked');
+  saveSafety({ principle: id }); sendWs({ type: 'ticked', id }); safetyState();
+});
+$('safety-next').onclick = async () => {
+  $('safety-next').disabled = true;
+  sendWs({ type: 'safetyDone' });
+  if (info.voice) show('s-talk'); else done("You're signed up. We'll email you to check a session with you. You can change when you're free any time.");
+};
+// Mother points at the part she is explaining
+function showPrinciple(x) {
+  document.querySelectorAll('.pcard.now').forEach((el) => el.classList.remove('now'));
+  const el = $('pr-' + x.id); if (el) { el.classList.add('now'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
 }
 
 // ---------- the conversation ----------
@@ -361,7 +418,7 @@ function caption(who, text) {
   while ($('captions').children.length > 6) $('captions').lastChild.remove();
 }
 function part(p) {
-  const i = ['you', 'project', 'safety'].indexOf(p);
+  const i = ['safety', 'project', 'you'].indexOf(p);
   $('talk-parts').querySelectorAll('[data-part]').forEach((el, k) => el.className = k === i ? 'now' : k < i ? 'done' : '');
 }
 function backToStart(button, message) {
@@ -396,6 +453,7 @@ async function startTalk() {
     if (m.type === 'flush') { player.flush(); endAt = 0; }
     if (m.type === 'caption') caption(m.who, m.text);
     if (m.type === 'part') part(m.part);
+    if (m.type === 'principle') showPrinciple(m);
     if (m.type === 'finished') finished = true;
     if (m.type === 'error') $('e-talk').textContent = m.text;
   };
@@ -429,13 +487,16 @@ fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
   if (token) {   // came back with their link
     const me = await fetch('/signup/api/me?t=' + encodeURIComponent(token)).then((r) => r.json());
     if (!me.error) {
-      if (me.voice) { show('s-talk'); if (me.finished) $('talk-start').textContent = 'Talk again'; }
+      if (me.safety) safety = { principles: Object.fromEntries(Object.keys(me.safety.principles || {}).map((k) => [k, true])), limits: me.safety.limits || {}, allergies: me.safety.allergies || '' };
+      renderSafety();
+      if ((info.principles || []).some((x) => !safety.principles[x.id])) show('s-safety');
+      else if (me.voice) { show('s-talk'); if (me.finished) $('talk-start').textContent = 'Talk again'; }
       else done(`You're signed up, ${me.name}.`);
       return;
     }
     token = null; history.replaceState(null, '', '/signup/');
   }
-  const s = store.getItem('step'); show(STEPS.includes(s) && !['s-talk', 's-done'].includes(s) ? s : 's-intro');
+  const s = store.getItem('step'); show(STEPS.includes(s) && !['s-safety', 's-talk', 's-done'].includes(s) ? s : 's-intro');
 }).catch(() => { document.querySelector('main').innerHTML = '<h1>This page isn\'t working</h1><p class="dim">Please reload it, or try again later.</p>'; });
 })();
 </script>

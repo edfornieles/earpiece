@@ -148,7 +148,9 @@ if (adopted) {   // registrations added to "the next session" now belong to this
 const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])), signup: signupInfo(x.pid) });
 // For the Participants page: their sign-up (booked session, the conversation with Mother) if they signed up online.
 const signupInfo = (pid) => { const s = signupFor(pid); if (!s) return null; const x = s.booking && signups.slot(s.booking.slot);
-  return { id: s.id, phone: s.phone, pronouns: s.pronouns, booking: x ? slotWhen(x) : null, talk: s.conversation || null, talks: (s.conversations || []).length }; };
+  return { id: s.id, phone: s.phone, pronouns: s.pronouns, booking: x ? slotWhen(x) : null, talk: s.conversation || null, talks: (s.conversations || []).length,
+    safety: s.safety ? { ticked: PRINCIPLES.filter((p) => s.safety.principles?.[p.id]).map((p) => p.title), missing: PRINCIPLES.filter((p) => !s.safety.principles?.[p.id]).map((p) => p.title),
+      no: LIMITS.filter((l) => s.safety.limits?.[l.id] === 'no').map((l) => l.label), ask: LIMITS.filter((l) => s.safety.limits?.[l.id] === 'ask').map((l) => l.label), allergies: s.safety.allergies || '', limitsDone: !!s.safety.limitsAt } : null }; };
 const recentRegs = () => registry.list.filter((x) => Date.now() - Date.parse(x.registered) < 36 * 3600e3).map(regView);
 // Connect a registration to a session — live or finished — optionally to one phone visit in it.
 // The visit's earlier, unregistered record (e.g. the name typed on the phone) is folded into the registration.
@@ -410,11 +412,11 @@ const signupBase = () => String(process.env.SIGNUP_URL || process.env.PUBLIC_URL
 const bookLink = (s) => `${signupBase()}/signup/book?t=${s.token}`;
 const mailOn = () => !!(MAIL.user && MAIL.pass);
 const mailSignup = (s, mail, what) => mailOn() ? mailer.sendMail({ to: s.email, ...mail }, MAIL).then(() => true, (e) => { logWho('signup_mail_failed', { to: s.email, what, error: e.message }); return false; }) : Promise.resolve(false);
-const { SignupVoice, rulesFor } = require('./signup-voice');
+const { SignupVoice, rulesFor, PRINCIPLES, LIMITS } = require('./signup-voice');
 // What people asked for in their sign-up conversation (boundaries, access needs, the name to use): firm rules for
 // Mother whenever they are on a phone. rulesInPlay() covers everyone on a phone right now.
 const signupFor = (pid) => pid ? signups.list().find((x) => x.pid === pid) || null : null;
-const rulesOf = (s) => rulesFor(signupFor(s?.pid)?.conversation?.summary);
+const rulesOf = (s) => { const x = signupFor(s?.pid); return x ? rulesFor(x.conversation?.summary, x.safety) : ''; };
 function rulesInPlay() {
   const lines = [...sessions.values()].filter((s) => s.ws && !s.waiting && s.pid).map((s) => { const r = rulesOf(s); return r && `${s.name || 'Phone ' + s.id} (phone ${s.id}): ${r}`; }).filter(Boolean);
   return lines.length ? `\n\nWhat participants asked for when they signed up. These are firm rules; never break them:\n${lines.join('\n')}` : '';
@@ -444,10 +446,22 @@ async function signupPage(req, res, u, p) {
       res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'content-disposition': 'attachment; filename="mother.ics"' }); return res.end(ics);
     }
     if (p === '/signup/api/info') { const c = registry.consent(), today = new Date().toISOString().slice(0, 10); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available(),
+      principles: PRINCIPLES, limits: LIMITS,
       slots: signups.slots().filter((x) => !x.closed && x.date >= today).map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', left: Math.max(0, x.places - x.held) })) }); }
     if (p === '/signup/api/me') {   // coming back with their link: who they are and whether they have talked with Mother
       const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid. Please sign up again.' }, 404);
-      return json(res, { name: s.name, talked: !!s.conversation, finished: !!s.conversation?.finished, voice: signupVoice.available() });
+      return json(res, { name: s.name, talked: !!s.conversation, finished: !!s.conversation?.finished, voice: signupVoice.available(), safety: s.safety || null });
+    }
+    if (p === '/signup/api/safety' && req.method === 'POST') {   // the Safety page: a principle ticked, or their limits
+      const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid.' }, 404);
+      const d = await readBody(req, 5e3);
+      if (d.principle && PRINCIPLES.some((x) => x.id === d.principle)) signups.setSafety(s.id, { principle: d.principle });
+      if (d.limits && typeof d.limits === 'object') {
+        const limits = {}; for (const x of LIMITS) if (['yes', 'ask', 'no'].includes(d.limits[x.id])) limits[x.id] = d.limits[x.id];
+        signups.setSafety(s.id, { limits, allergies: String(d.allergies || '').slice(0, 300).trim() });
+        logWho('signup_safety', { who: s.name, no: LIMITS.filter((x) => limits[x.id] === 'no').length, ask: LIMITS.filter((x) => limits[x.id] === 'ask').length });
+      }
+      return json(res, { ok: true, safety: s.safety || null });
     }
     if (p === '/signup/api/submit' && req.method === 'POST') {
       const ip = ipOf(req), hits = (signupHits.get(ip) || []).filter((t) => Date.now() - t < 3600e3);

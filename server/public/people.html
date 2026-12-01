@@ -115,7 +115,9 @@ function signupHtml(u) {
   return `<div class="signupinfo">
     ${row('Session', u.booking || 'not booked yet')}${row('Pronouns', u.pronouns)}${row('Phone', u.phone)}
     ${u.talk ? row('Talked with Mother', (u.talk.finished ? 'yes' : 'stopped before the end') + ` · ${u.talks} conversation${u.talks === 1 ? '' : 's'}`) : row('Talked with Mother', 'not yet')}
+    ${u.safety ? row('Safety', u.safety.missing.length ? 'Not yet ticked: ' + u.safety.missing.join(', ') : 'All the principles ticked') + row('Will not', u.safety.no) + row('Ask first', u.safety.ask) + row('Allergies', u.safety.allergies) : row('Safety', 'not covered yet')}
     ${t ? row('Follow up', t.followUp) + row('Boundaries', t.boundaries) + row('Access', t.access) + row('Call them', t.preferredName) + row('Sketch', t.sketch) : ''}
+    ${t ? `<details><summary class="meta">What they told Mother</summary>${[['Days', t.days], ['Wants', t.wants], ['Hopes for the piece', t.hopesForPiece], ['Authority', t.authority], ['Did as told', t.obeyed], ['Refused', t.refused], ['Orders or follow', t.ordersOrFollow], ['A machine telling them', t.machine], ['The future', t.future], ['Hoped-for self', t.hopedSelf], ['Feared self', t.fearedSelf], ['Problems', t.problems], ['People get wrong', t.peopleGetWrong], ['Never let anyone see', t.neverSeen], ['Being watched', t.beingWatched], ['Push them on', t.pushOn], ['Their questions', t.projectQuestions], ['Understood', [t.understanding, t.understandingNotes].filter(Boolean).join(': ')], ['Material for Mother', t.material]].map(([l, v]) => row(l, v)).join('')}</details>` : ''}
   </div>`;
 }
 $('q').oninput = render; $('show').onchange = render;

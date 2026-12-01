@@ -75,6 +75,7 @@ class GeminiLiveAgent {
     this.h.fallback?.(message);
   }
 
+  get talking() { if (this.userSpeaking && Date.now() - (this.heardAt || 0) > 2500) this.userSpeaking = false; return this.userSpeaking; }
   append(pcm) { if (this.ready) this.send({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=24000', data: Buffer.from(pcm).toString('base64') } } }); }
   text(text, respond = true) { this.send({ clientContent: { turns: [{ role: 'user', parts: [{ text }] }], turnComplete: respond } }); }
 
@@ -98,7 +99,7 @@ class GeminiLiveAgent {
     }
     const c = m.serverContent;
     if (!c) return;
-    if (c.inputTranscription?.text) { this.heardText += c.inputTranscription.text; this.userSpeaking = !this.responding; }
+    if (c.inputTranscription?.text) { this.heardText += c.inputTranscription.text; this.userSpeaking = !this.responding; this.heardAt = Date.now(); }
     if (c.interrupted) {   // they talked over Mother: Gemini has already stopped; drop what is still queued
       this.generation++;
       this.flushSaid(); this.responding = false; this.cancelled = false;
@@ -124,13 +125,13 @@ class GeminiLiveAgent {
 
   // Ask for a reply now (play started, or something happened). Uses the tracking note but no pictures.
   async respond(reason, note = '') {
-    if (this.closed || !this.ready || this.userSpeaking || this.h.canSpeak?.() === false) return;
+    if (this.closed || !this.ready || this.talking || this.h.canSpeak?.() === false) return;
     if (this.responding || this.busy) return;
     const generation = this.generation;
     this.busy = true;
     try {
       const seen = this.h.see ? await this.h.see().catch(() => null) : null;
-      if (this.closed || this.userSpeaking || generation !== this.generation || this.h.canSpeak?.() === false) return;
+      if (this.closed || this.talking || generation !== this.generation || this.h.canSpeak?.() === false) return;
       const text = [seen?.note && `[What you see right now (camera tracking): ${seen.note}]`, note].filter(Boolean).join('\n') || '[Continue.]';
       this.responding = true;
       this.text(text);
@@ -138,13 +139,13 @@ class GeminiLiveAgent {
     } finally { this.busy = false; }
   }
   nextTurn() {
-    if (this.closed || this.userSpeaking || this.responding || this.busy) return;
+    if (this.closed || this.talking || this.responding || this.busy) return;
     if (this.pendingSay) { const text = this.pendingSay; this.pendingSay = null; this.say(text); return; }
     if (this.pendingEvent) { const event = this.pendingEvent; this.pendingEvent = null; if (Date.now() - this.doneAt >= 6000) this.event(event); }
   }
   event(text) {
     if (!this.ready) return;
-    if (this.responding || this.userSpeaking || this.busy) { this.pendingEvent = text; return; }
+    if (this.responding || this.talking || this.busy) { this.pendingEvent = text; return; }
     if (Date.now() - this.lastEventAt < EVENT_GAP_MS || Date.now() - this.doneAt < 6000) return;
     this.lastEventAt = Date.now();
     this.respond('event', `[${text}]`);

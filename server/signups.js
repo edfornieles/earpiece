@@ -196,19 +196,22 @@ const endOf = (x) => { const m = +x.start.slice(0, 2) * 60 + +x.start.slice(3) +
 const when = (x) => `${dayName(x.date)}, ${x.start}–${endOf(x)}`;
 
 // The three emails. Plain text; the booking link is the person's own and lets them change or cancel.
+// Their own link back to the conversation with Mother (the sign-up page opens on it), from their sessions link.
+const talkOf = (link) => String(link).replace('/signup/book?', '/signup/?');
+const talkLine = (link) => `\nWant to tell Mother more about yourself, or carry on your conversation? Talk with her again here:\n${talkOf(link)}\n`;
 const emails = {
   received: (s, page, link) => ({ subject: `${page.title}: you are signed up`,
-    text: `Hi ${s.name},\n\nThank you for signing up to take part in Mother. We will look at when you said you are free and email you to check a session with you.\n\nYou can change when you are free any time here:\n${link}\n\nIf you have any questions, just reply to this email.\n\nMother\n` }),
+    text: `Hi ${s.name},\n\nThank you for signing up to take part in Mother. We will look at when you said you are free and email you to check a session with you.\n\nYou can change when you are free any time here:\n${link}\n\nIf you have any questions, just reply to this email.\n${talkLine(link)}\nMother\n` }),
   schedule: (s, page, link, slots) => ({ subject: `${page.title}: when are you free?`,
-    text: `Hi ${s.name},\n\nThe sessions for Mother are on the schedule. Tell us which ones you could come to here, and we will email you to check one with you:\n${link}\n\n${slots.length ? 'Sessions:\n' + summarise(slots) + '\n\n' : ''}${page.where ? 'Where: ' + page.where + '\n\n' : ''}The link is just for you.\n\nMother\n` }),
+    text: `Hi ${s.name},\n\nThe sessions for Mother are on the schedule. Tell us which ones you could come to here, and we will email you to check one with you:\n${link}\n\n${slots.length ? 'Sessions:\n' + summarise(slots) + '\n\n' : ''}${page.where ? 'Where: ' + page.where + '\n\n' : ''}The links are just for you.\n${talkLine(link)}\nMother\n` }),
   offer: (s, page, link, x) => ({ subject: `${page.title}: are you free on ${dayName(x.date)}?`,
-    text: `Hi ${s.name},\n\nYou said you might be free for this session of Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nWe would love you to come. Please confirm you can make it, or let us know you can't, here:\n${link}\n\nOnce you confirm, you can add it to your calendar from the same page.\n\nMother\n` }),
+    text: `Hi ${s.name},\n\nYou said you might be free for this session of Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nWe would love you to come. Please confirm you can make it, or let us know you can't, here:\n${link}\n\nOnce you confirm, you can add it to your calendar from the same page.\n${talkLine(link)}\nMother\n` }),
   booked: (s, page, link, x) => ({ subject: `${page.title}: you are booked for ${dayName(x.date)} at ${x.start}`,
-    text: `Hi ${s.name},\n\nYou are booked to take part in Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nPlease arrive a few minutes early.\n\nAdd it to your calendar, or let us know if you can no longer come:\n${link}\n\nMother\n` }),
+    text: `Hi ${s.name},\n\nYou are booked to take part in Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nPlease arrive a few minutes early.\n\nAdd it to your calendar, or let us know if you can no longer come:\n${link}\n${talkLine(link)}\nMother\n` }),
 };
 function summarise(slots) {
   const byDay = new Map(); for (const x of slots) byDay.set(x.date, [...(byDay.get(x.date) || []), x]);
   return [...byDay].map(([d, xs]) => `- ${dayName(d)}: ${xs[0].start} to ${endOf(xs.at(-1))}`).join('\n');
 }
 
-module.exports = { Signups, EXPERIENCE, LEVELS, DEFAULT_PAGE, emails, when, dayName, endOf };
+module.exports = { talkOf, Signups, EXPERIENCE, LEVELS, DEFAULT_PAGE, emails, when, dayName, endOf };

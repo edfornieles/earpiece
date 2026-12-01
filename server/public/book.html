@@ -35,6 +35,7 @@ button:focus-visible,.btn:focus-visible{outline:2px solid var(--ink);outline-off
 <div class="top">Mother</div>
 <h1 id="hi">Your sessions</h1>
 <p class="dim" id="sub">Loading…</p>
+<p class="dim" id="talkback" hidden>Want to tell Mother more about yourself? <a id="talklink">Talk with Mother again</a></p>
 <div id="offer"></div>
 <div id="mine"></div>
 <div id="freebox" hidden>
@@ -50,7 +51,7 @@ button:focus-visible,.btn:focus-visible{outline:2px solid var(--ink);outline-off
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const T = new URLSearchParams(location.search).get('t') || '';
-if (T) LookupReview(document.getElementById('lookup-review'), T);
+if (T) { LookupReview(document.getElementById('lookup-review'), T); document.getElementById('talklink').href = '/signup/?t=' + encodeURIComponent(T); document.getElementById('talkback').hidden = false; }
 const BASE = location.pathname.startsWith('/signup/') ? '/signup/api/' : '/signup-api/';
 const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const end = (x) => { const m = +x.start.slice(0, 2) * 60 + +x.start.slice(3) + x.minutes; return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };

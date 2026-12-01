@@ -108,7 +108,7 @@ class SignupVoice {
       (s.pronouns ? ` Pronouns: ${s.pronouns}.` : '') +
       (s.face != null ? ` Face matching: ${s.face ? 'they agreed to it' : 'they said no to it'}.` : '') +
       `\nThe safety principles they read and ticked on the page: ${PRINCIPLES.filter((p) => s.safety?.principles?.[p.id]).map((p) => `${p.title} (${p.text})`).join(' ') || 'none yet'}` +
-      (s.conversation?.summary ? `\nYou have spoken before. What they told you then: ${JSON.stringify(s.conversation.summary)}. Pick up where it left off rather than starting again.` : '') +
+      (s.conversation?.summary ? `\nYou have spoken before. What they told you then: ${JSON.stringify(s.conversation.summary)}. Pick up where it left off rather than starting again: welcome them back by name, skip the safety questions, ask whether there's anything they'd like to add or tell you more about, and follow that. Then carry on with any questions from the guide you haven't covered yet.` : '') +
       `\n\n# The consent text they signed (for answering questions accurately)\n${stripComments(consent)}`;
   }
   // Why this person can't start a conversation now, or null.

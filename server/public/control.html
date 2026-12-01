@@ -243,6 +243,12 @@
     <span class="rec" id="recstate">REC</span>
   </nav>
 </header>
+<details id="sessmeta" class="sessmeta"><summary>Session notes &amp; documents</summary>
+  <div class="sm-body">
+    <textarea id="snotes" rows="4" maxlength="20000" placeholder="Notes for this session: where, who is working, what you are trying… (saved with the recordings)"></textarea>
+    <div class="sm-docs"><div id="sdocs" class="hint">No documents attached yet.</div><button id="sattach">Attach documents…</button><input id="sfiles" type="file" multiple hidden><span id="sstate" class="hint" aria-live="polite"></span></div>
+  </div>
+</details>
 <main>
   <section>
     <div id="showbar"></div>
@@ -710,10 +716,29 @@ async function loadInfo() {
 // ---- session title and person documents ----
 const fileUrl = (f) => `/files/${encodeURIComponent(info?.name || '')}/${f.split('/').map(encodeURIComponent).join('/')}?k=${KEY}`;
 function renderSession(m) {
+  paintSessMeta(m);
   if (document.activeElement !== $('stitle')) $('stitle').value = m.title || '';
   document.title = (m.title ? m.title + ' — ' : '') + 'Live desk — Mother';
 }
 const saveMeta = () => ws && ws.readyState === 1 && ws.send(JSON.stringify({ type: 'sessionMeta', title: $('stitle').value.trim() }));
+// Session notes & documents (they used to be on the Brief & notes page): notes save as you type; documents attach here.
+let sessName = '', notesTimer = 0;
+function paintSessMeta(m) {
+  if (typeof m.notes === 'string' && document.activeElement !== $('snotes')) $('snotes').value = m.notes;
+  if (Array.isArray(m.documents)) $('sdocs').innerHTML = m.documents.length ? m.documents.map((d) => `<a href="/files/${encodeURIComponent(sessName)}/${d.file.split('/').map(encodeURIComponent).join('/')}?k=${KEY}" target="_blank" rel="noopener">${esc(d.name)}</a>`).join(' · ') : 'No documents attached yet.';
+}
+async function loadSessMeta() { try { const d = await fetch('/api/setup?k=' + encodeURIComponent(KEY)).then((r) => r.json()); sessName = d.name || ''; paintSessMeta(d); } catch {} }
+$('snotes').oninput = () => { clearTimeout(notesTimer); $('sstate').textContent = 'Saving…'; notesTimer = setTimeout(() => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'sessionMeta', notes: $('snotes').value })); $('sstate').textContent = 'Saved'; } else $('sstate').textContent = 'Not connected: not saved'; }, 700); };
+$('sattach').onclick = () => $('sfiles').click();
+$('sfiles').onchange = async (e) => {
+  for (const f of e.target.files) {
+    $('sstate').textContent = `Attaching ${f.name}…`;
+    const r = await fetch(`/api/upload?s=${encodeURIComponent(sessName)}&name=${encodeURIComponent(f.name)}&k=${encodeURIComponent(KEY)}`, { method: 'POST', body: f }).then((x) => x.json()).catch(() => ({ error: 'Upload failed' }));
+    if (r.error) { $('sstate').textContent = r.error; e.target.value = ''; return; }
+  }
+  e.target.value = ''; $('sstate').textContent = 'Attached'; loadSessMeta();
+};
+loadSessMeta();
 $('stitle').onkeydown = (e) => { if (e.key === 'Enter') { e.target.blur(); } e.stopPropagation(); };
 $('stitle').onchange = saveMeta;
 async function upload(files, pid) {

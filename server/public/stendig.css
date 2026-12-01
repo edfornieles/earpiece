@@ -185,3 +185,13 @@ body.live-desk .cs-view.here { background: var(--fg); color: var(--bg); border-c
   -webkit-appearance: none; appearance: none; padding-right: 36px;
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
   background-position: right 18px top 52%, right 13px top 52%; background-size: 5px 5px; background-repeat: no-repeat; }
+
+/* the desk's session notes & documents strip */
+body.live-desk .sessmeta { padding: 0 28px; border-bottom: 1px solid var(--line); }
+body.live-desk .sessmeta > summary { cursor: pointer; padding: 10px 0; font-weight: 700; font-size: 13px; list-style: none; }
+body.live-desk .sessmeta > summary::before { content: '▸ '; } body.live-desk .sessmeta[open] > summary::before { content: '▾ '; }
+body.live-desk .sessmeta .sm-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; padding: 0 0 16px; }
+body.live-desk .sessmeta textarea { width: 100%; font-size: 14px; line-height: 1.45; }
+body.live-desk .sessmeta .sm-docs { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; font-size: 13px; }
+body.live-desk .sessmeta .sm-docs a { color: var(--fg); }
+@media (max-width: 900px) { body.live-desk .sessmeta .sm-body { grid-template-columns: minmax(0, 1fr); } }

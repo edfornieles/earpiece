@@ -1541,6 +1541,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/control') p = '/control.html';
   if (p === '/stage') p = '/stage.html';
   if (p === '/score-library') p = '/score-library.html';
+  if (p === '/brief') p = '/brief.html';
   if (p === '/talk') p = '/talk.html';
   if (p === '/team') p = '/team.html';
   if (p === '/debrief') p = '/debrief.html';

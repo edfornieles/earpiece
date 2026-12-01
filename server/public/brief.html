@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mother's brief — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+.mb{max-width:1100px}
+.mb .when{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:2px solid var(--line);margin:0 0 30px}
+.mb .when div{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 16px 18px;font-size:14px;line-height:1.45}
+.mb .when div:last-child{border-right:0}
+.mb .when b{display:block;font-size:17px;letter-spacing:-.02em;margin-bottom:6px}
+.mb textarea{width:100%;min-height:52vh;font-size:16px;line-height:1.55;padding:18px 20px;resize:vertical}
+.mb .row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:16px}
+.mb .state{font-size:14px;color:var(--dim)}
+@media (max-width:760px){.mb .when{grid-template-columns:minmax(0,1fr)}.mb .when div{border-right:0}}
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Scores</div><h1>Mother's brief</h1><p>Who Mother is, how she directs, and how she speaks, whenever she is improvising rather than running a score.</p></div></header>
+<main class="mb">
+  <div class="when">
+    <div><b>Used when</b>A phone has <b style="display:inline;font-size:inherit">Mother on</b> on the live desk and no score is running on it: Mother directs that person freely, from this brief.</div>
+    <div><b>Not used by scores</b>Describing, Conversation, Directors and the others have their own instructions; the brief does not change them.</div>
+    <div><b>Shared</b>One brief for every phone, carried into future sessions. Each saved version is also kept with the session.</div>
+  </div>
+  <label for="brief" class="eyebrow">The brief</label>
+  <textarea id="brief" spellcheck="false" placeholder="Describe Mother's role and approach…"></textarea>
+  <div class="row"><button class="primary" id="save" disabled>Save brief</button><span id="state" class="state" aria-live="polite">Loading…</span></div>
+  <p class="hint" style="margin-top:14px">Saved changes apply to Mother's next lines. They do not interrupt a line already being spoken.</p>
+</main>
+<div id="toast" role="status"></div>
+<script>
+(() => {
+  const KEY = new URLSearchParams(location.search).get('k') || '';
+  const api = (p, body) => fetch(`/api/${p}${KEY ? '?k=' + encodeURIComponent(KEY) : ''}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json()).then((j) => { if (j.error) throw Error(j.error); return j; });
+  const $ = (id) => document.getElementById(id);
+  let instance = null, dirty = false;
+  async function load() { try { const d = await api('setup'); instance = d.instance; if (!dirty) { $('brief').value = d.brief || ''; $('state').textContent = 'Saved'; } } catch (e) { $('state').textContent = e.message; } }
+  $('brief').oninput = () => { dirty = true; $('save').disabled = false; $('state').textContent = 'Unsaved changes'; };
+  $('save').onclick = async () => {
+    $('save').disabled = true; $('state').textContent = 'Saving…';
+    const text = $('brief').value;
+    try { await api('brief', { instance, text }); dirty = $('brief').value !== text; $('state').textContent = dirty ? 'Unsaved changes' : 'Saved'; }
+    catch (e) { $('state').textContent = 'Could not save: ' + e.message; } finally { $('save').disabled = !dirty; }
+  };
+  window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  load(); setInterval(() => { if (!dirty) load(); }, 10000);
+})();
+</script>
+<script src="nav.js"></script></body></html>

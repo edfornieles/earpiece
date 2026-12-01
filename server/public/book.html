@@ -30,6 +30,7 @@ button:disabled{opacity:.3;cursor:default}
 .ftimes button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .fweek{font-size:12px;font-weight:700;margin:22px 0 4px;text-transform:uppercase;letter-spacing:.06em}
 button:focus-visible,.btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.lookup-review{margin:28px 0;padding:18px;border:1px solid rgba(127,127,127,.35)}.lookup-review .lk-h{margin:0 0 8px;font-size:20px}.lk-item{margin:10px 0}.lk-item textarea{width:100%;font:inherit;font-size:15px;margin-top:4px}.lk-list{padding-left:18px}.lookup-review button{margin:6px 6px 0 0}.lookup-review .dim{opacity:.7}
 </style></head><body><main>
 <div class="top">Mother</div>
 <h1 id="hi">Your sessions</h1>
@@ -43,11 +44,13 @@ button:focus-visible,.btn:focus-visible{outline:2px solid var(--ink);outline-off
   <button id="savefree" disabled>Save</button>
 </div>
 <p class="err" id="err" role="alert"></p>
-</main><script>
+<div id="lookup-review" class="lookup-review" hidden></div>
+</main><script src="/signup/lookup.js"></script><script>
 (() => {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const T = new URLSearchParams(location.search).get('t') || '';
+if (T) LookupReview(document.getElementById('lookup-review'), T);
 const BASE = location.pathname.startsWith('/signup/') ? '/signup/api/' : '/signup-api/';
 const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 const end = (x) => { const m = +x.start.slice(0, 2) * 60 + +x.start.slice(3) + x.minutes; return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };

@@ -416,7 +416,7 @@ const { SignupVoice, rulesFor, profileText, PRINCIPLES, LIMITS } = require('./si
 // What people asked for in their sign-up conversation (boundaries, access needs, the name to use): firm rules for
 // Mother whenever they are on a phone. rulesInPlay() covers everyone on a phone right now.
 const signupFor = (pid) => pid ? signups.list().find((x) => x.pid === pid) || null : null;
-const rulesOf = (s) => { const x = signupFor(s?.pid); return x ? rulesFor(x.conversation?.summary, x.safety) : ''; };
+const rulesOf = (s) => { const x = signupFor(s?.pid); return x ? rulesFor(x.conversation?.summary, x.safety, x.lookup) : ''; };
 function rulesInPlay() {
   const lines = [...sessions.values()].filter((s) => s.ws && !s.waiting && s.pid).map((s) => { const r = rulesOf(s); return r && `${s.name || 'Phone ' + s.id} (phone ${s.id}): ${r}`; }).filter(Boolean);
   const br = breaksInPlay();
@@ -437,21 +437,41 @@ function profileMarkdown(x) {
     `## Level 3: their story\n${row('Self-defining memory', l3.selfDefiningMemory)}${row('Hopes to become', l3.hopedSelf)}${row('Fears becoming', l3.fearedSelf)}${row('On their mind lately', l3.currentConcern)}${row('What Mother should have asked', l3.shouldHaveAsked)}${row('Themes', [th.agency && 'agency ' + th.agency, th.communion && 'communion ' + th.communion, th.redemption && 'redemption', th.contamination && 'contamination'].filter(Boolean).join(', '))}\n` +
     `## The project\n${row('Their questions', t.projectQuestions)}${row('Understood', [t.understanding, t.understandingNotes].filter(Boolean).join(': '))}${row('Material Mother may use', t.material)}`;
 }
+// What they confirmed from "look me up" (public-lookup.js), as a section of profile.md.
+function lookupMarkdown(x) {
+  const l = x.lookup; if (!l?.confirmed?.items?.length) return '';
+  return `\n\n## Their public work (from a web search they asked for, and confirmed ${l.confirmed.at.slice(0, 10)})\n${l.confirmed.items.map((t) => `- ${t}`).join('\n')}\n`;
+}
 function writeProfile(x) {
-  if (!x?.pid || !x.conversation?.summary) return;
+  if (!x?.pid || (!x.conversation?.summary && !x.lookup?.confirmed)) return;
   const d = path.join(__dirname, 'participants', x.pid); fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, 'profile.md'), profileMarkdown(x));
-  fs.writeFileSync(path.join(d, 'profile.json'), JSON.stringify({ name: x.name, pid: x.pid, at: x.conversation.at, finished: x.conversation.finished, profile: x.conversation.summary }, null, 2));
+  fs.writeFileSync(path.join(d, 'profile.md'), (x.conversation?.summary ? profileMarkdown(x) : `# ${x.name}: profile\n\nNo conversation with Mother yet.`) + lookupMarkdown(x));
+  fs.writeFileSync(path.join(d, 'profile.json'), JSON.stringify({ name: x.name, pid: x.pid, at: x.conversation?.at || null, finished: !!x.conversation?.finished, profile: x.conversation?.summary || null, publicWork: x.lookup?.confirmed || null }, null, 2));
 }
 const { SignupExplain } = require('./signup-explain');
 const signupExplain = new SignupExplain({ root: __dirname, log: (type, data) => logWho(type, data) });
 setTimeout(() => signupExplain.prepare(), 20000);
 setTimeout(() => { for (const x of signups.list()) try { writeProfile(x); } catch {} }, 5000);   // profiles for conversations held before this existed   // make the spoken safety explanations ahead of time (kept once made)
+const { PublicLookup, cleanLinks } = require('./public-lookup');
+const publicLookup = new PublicLookup({ log: (type, data) => logWho(type, data) });
+// Look them up (they ticked "look me up"): runs in the background while they carry on signing up.
+async function runLookup(id) {
+  const s = signups.get(id); if (!s?.lookup?.asked) return;
+  signups.setLookup(id, { status: 'searching', found: null, confirmed: null, rejected: null });
+  try {
+    const found = await publicLookup.search({ name: s.name, links: s.lookup.links || [] });
+    if (signups.get(id)?.lookup?.asked !== true) return;   // they changed their mind meanwhile
+    signups.setLookup(id, { status: found.found ? 'ready' : 'none', found });
+    logWho('signup_lookup', { who: s.name, found: found.found, items: found.items.length, confidence: found.confidence });
+  } catch (e) { signups.setLookup(id, { status: 'failed', error: e.message.slice(0, 200) }); logWho('signup_lookup_failed', { who: s.name, error: e.message.slice(0, 200) }); }
+}
+const lookupView = (s) => { const l = s.lookup; if (!l?.asked) return { asked: false };
+  return { asked: true, status: l.status, who: l.found?.who || '', confidence: l.found?.confidence || null, note: l.found?.note || '', items: l.found?.items || [], confirmed: l.confirmed?.items || null, rejected: l.rejected || null }; };
 const signupHits = new Map();
 const ipOf = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 // The full sign-up at /signup/ (everything it needs lives under /signup/, so one Cloudflare Access rule can open it
 // to the public): consent signed, face matching yes/no, photos; then the spoken conversation (signup-voice.js).
-const SIGNUP_FILES = { '/signup/worklets.js': 'worklets.js', '/signup/audio.js': 'audio.js', '/signup/stendig.css': 'stendig.css' };
+const SIGNUP_FILES = { '/signup/worklets.js': 'worklets.js', '/signup/audio.js': 'audio.js', '/signup/stendig.css': 'stendig.css', '/signup/lookup.js': 'lookup.js' };
 async function signupPage(req, res, u, p) {
   try {
     if (p === '/signup/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'signup.html')).pipe(res); }
@@ -475,6 +495,13 @@ async function signupPage(req, res, u, p) {
       // a versioned address (…&v=) never changes, so browsers may keep it; without one, always ask again
       res.writeHead(200, { 'content-type': f.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav', 'content-length': fs.statSync(f).size, 'cache-control': u.searchParams.get('v') === signupExplain.version(String(u.searchParams.get('id') || '')) ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return fs.createReadStream(f).pipe(res);
+    }
+    if (p === '/signup/api/lookup') {   // "look me up": what was found, and their answer (keep these lines / not me / don't use it)
+      const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is no longer valid.' }, 404);
+      if (req.method === 'POST') { const d = await readBody(req, 20e3);
+        if (d.op === 'retry') { if (s.lookup?.asked && ['failed', 'none'].includes(s.lookup.status)) runLookup(s.id); }
+        else { signups.confirmLookup(s.id, { keep: d.keep, reject: d.reject }); logWho('signup_lookup_answer', { who: s.name, kept: (d.keep || []).length, reject: d.reject || null }); try { writeProfile(signups.get(s.id)); } catch {} } }
+      return json(res, lookupView(signups.get(s.id)));
     }
     if (p === '/signup/api/info') { const c = registry.consent(), today = new Date().toISOString().slice(0, 10); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available(),
       principles: PRINCIPLES, limits: LIMITS, explain: process.env.GEMINI_API_KEY ? Object.fromEntries(PRINCIPLES.map((x) => [x.id, signupExplain.version(x.id)])) : null,
@@ -507,6 +534,7 @@ async function signupPage(req, res, u, p) {
       const x = registry.add({ name: signup.name, email: signup.email, face: d.face, signature, photos, ip });
       signups.link(signup.id, { pid: x.pid, face: d.face });
       if (Array.isArray(d.free)) signups.setFree(signup.id, d.free);
+      if (d.lookup === true && publicLookup.available()) { signups.setLookup(signup.id, { asked: true, askedAt: new Date().toISOString(), links: cleanLinks(d.lookupLinks) }); runLookup(signup.id); }
       hits.push(Date.now()); signupHits.set(ip, hits);
       logWho('signup', { who: signup.name, again: !isNew, face: d.face, pid: x.pid });
       toControls({ type: 'registry', list: recentRegs() });
@@ -1083,7 +1111,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/signup-talking') return json(res, { talking: signupVoice.talking, summarising: signupVoice.summarising, busy: signupVoice.talking + signupVoice.summarising });   // conversations in progress, and summaries still being written: wait for busy 0 before restarting
     if (p === '/api/participant-profile') {   // ?pid=… (or all people on phones now): the profile, the short text Mother uses, and the rules
       const one = (pid) => { const x = signupFor(pid); if (!x) return null; const sum = x.conversation?.summary || null;
-        return { pid, name: x.name, phone: [...sessions.values()].find((s) => s.ws && s.pid === pid)?.id || null, profile: sum, forMother: profileText(sum), rules: rulesFor(sum, x.safety), markdown: sum ? profileMarkdown(x) : '' }; };
+        return { pid, name: x.name, phone: [...sessions.values()].find((s) => s.ws && s.pid === pid)?.id || null, profile: sum, forMother: profileText(sum), rules: rulesFor(sum, x.safety, x.lookup), lookup: x.lookup || null, markdown: sum ? profileMarkdown(x) : '' }; };
       const pid = u.searchParams.get('pid');
       if (pid) { const r = one(pid); if (r && u.searchParams.get('transcripts')) r.conversations = signupVoice.transcripts(signupFor(pid)); return r ? json(res, r) : json(res, { error: 'No sign-up for that participant.' }, 404); }
       return json(res, { onPhones: [...sessions.values()].filter((s) => s.ws && s.pid && !s.waiting).map((s) => one(s.pid)).filter(Boolean) });

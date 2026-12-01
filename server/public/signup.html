@@ -101,6 +101,8 @@ button:disabled{opacity:.3;cursor:default}
 .ftimes button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
 .fweek{font-size:12px;font-weight:700;margin:22px 0 4px;text-transform:uppercase;letter-spacing:.06em}
 .link{font-size:14px;word-break:break-all;border:1px solid var(--hair);padding:10px;margin:8px 0}
+.lookup-area{margin:26px 0 8px;padding:18px;border:1px solid var(--line,rgba(127,127,127,.35))}.lookup-area h2{margin:0 0 8px;font-size:20px}.lookup-area p{font-size:15px}
+.lookup-review{margin:24px 0;padding:18px;border:1px solid var(--line,rgba(127,127,127,.35))}.lookup-review .lk-h{margin:0 0 8px;font-size:20px}.lk-item{margin:10px 0}.lk-item textarea{width:100%;font:inherit;font-size:15px;margin-top:4px}.lk-list{padding-left:18px}.lookup-review button{margin:6px 6px 0 0}
 </style></head>
 <body><main>
 <div class="top"><span class="brand">Mother</span><span class="count" id="count"></span></div>
@@ -142,6 +144,12 @@ button:disabled{opacity:.3;cursor:default}
   <div class="more" id="more">Scroll to read it all</div>
   <label class="check"><input type="checkbox" id="agree"> I have read this. I agree to take part, to be recorded and filmed, and to these recordings being used as described.</label>
   <label class="f" for="sig">Type your full name to sign</label><input type="text" id="sig" autocapitalize="words" maxlength="80">
+  <div class="lookup-area">
+    <h2>Optional: look me up</h2>
+    <p>If you like, we can search the web for your public work (what you make, write or do) so that Mother and the team can draw on it in your performance. We search using only your name and any links you give below. We never look for your private life, and nothing is used until you've seen what we found and said yes to it. You can take part fully without this.</p>
+    <label class="check"><input type="checkbox" id="lookup"> Yes, look me up</label>
+    <div id="lookup-more" hidden><label class="f" for="lookup-links">Where we can find your work <span class="dim">(optional: a website, portfolio or social account; this helps us find the right person)</span></label><input type="text" id="lookup-links" maxlength="600" placeholder="e.g. yourname.com, @yourname"></div>
+  </div>
   <p class="err" id="e-consent" role="alert"></p>
   <button data-go="s-face" data-check="consent">Next</button>
   <button class="ghost" data-go="s-about">Back</button>
@@ -221,12 +229,13 @@ button:disabled{opacity:.3;cursor:default}
   <div class="done-big" id="done-title">Thank you</div>
   <p id="done-text"></p>
   <a id="done-book" class="btn" hidden>Your sessions</a>
+  <div id="lookup-review" class="lookup-review" hidden></div>
   <div id="done-later" hidden><p class="dim">Keep this link to come back and talk with Mother:</p><div class="link" id="done-link"></div></div>
 </section>
 </main>
 <div class="cam" id="cam" hidden role="dialog" aria-label="Camera"><div class="cam-frame"><video id="cam-video" playsinline autoplay muted></video><div class="cam-guide" id="cam-guide" aria-hidden="true"></div></div>
   <div class="cam-bar"><p id="cam-tip"></p><button type="button" id="cam-shot">Take photo</button><div class="two"><button type="button" class="ghost" id="cam-flip">Switch camera</button><button type="button" class="ghost" id="cam-cancel">Cancel</button></div></div></div>
-<script src="/signup/audio.js"></script>
+<script src="/signup/audio.js"></script><script src="/signup/lookup.js"></script>
 <script>
 (() => {
 const $ = (id) => document.getElementById(id);
@@ -288,6 +297,8 @@ document.querySelectorAll('input[name=pron]').forEach((r) => { r.checked = store
 $('pronouns').hidden = store.getItem('pron') !== 'other';
 for (const id of ['name', 'email', 'phone', 'pronouns', 'sig']) { $(id).value = store.getItem(id) || ''; $(id).oninput = () => store.setItem(id, $(id).value); }
 for (const id of ['adult', 'contact', 'agree']) { $(id).checked = store.getItem(id) === '1'; $(id).onchange = () => store.setItem(id, $(id).checked ? '1' : ''); }
+$('lookup').checked = store.getItem('lookup') === '1'; $('lookup-more').hidden = !$('lookup').checked; $('lookup').onchange = () => { store.setItem('lookup', $('lookup').checked ? '1' : ''); $('lookup-more').hidden = !$('lookup').checked; };
+$('lookup-links').value = store.getItem('lookup-links') || ''; $('lookup-links').oninput = () => store.setItem('lookup-links', $('lookup-links').value);
 document.querySelectorAll('input[name=face]').forEach((r) => { r.checked = store.getItem('face') === r.value; r.onchange = () => store.setItem('face', r.value); });
 
 // photos: resized and re-encoded (which also removes location and other metadata)
@@ -412,7 +423,7 @@ $('submit').onclick = async () => {
   try {
     const r = await fetch('/signup/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: pronouns(), website: $('website').value,
-      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos: face() === 'yes' ? photos : {}, free: [...free], version: info?.version }) });
+      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), lookup: $('lookup').checked, lookupLinks: $('lookup').checked ? $('lookup-links').value.trim() : '', face: face() === 'yes', photos: face() === 'yes' ? photos : {}, free: [...free], version: info?.version }) });
     const d = await r.json();
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
@@ -424,7 +435,7 @@ function done(text, later) {
   $('done-text').textContent = text;
   $('done-later').hidden = !later; if (later) $('done-link').textContent = location.href;
   if (token) { $('done-book').href = '/signup/book?t=' + encodeURIComponent(token); $('done-book').hidden = false; }
-  show('s-done');
+  show('s-done'); if (token && window.LookupReview && !$('lookup-review').dataset.on) { $('lookup-review').dataset.on = 1; LookupReview($('lookup-review'), token); }
 }
 
 // ---------- safety: tick each principle, fill in the limits (works with or without Mother) ----------

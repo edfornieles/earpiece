@@ -58,7 +58,7 @@ class Signups {
     const old = this.data.signups.find((s) => s.email === email && !s.removed);
     // Signing up again is a fresh start: earlier conversations stay on record, but Mother does not carry them on,
     // and safety is ticked again (it may be someone else using the same email, as when testing).
-    if (old) { Object.assign(old, fields); old.conversation = null; old.safety = null; this.write(); return { signup: old, isNew: false }; }
+    if (old) { Object.assign(old, fields); old.conversation = null; old.safety = null; old.lookup = null; this.write(); return { signup: old, isNew: false }; }
     const s = { id: crypto.randomUUID(), token: crypto.randomBytes(18).toString('base64url'), ...fields, createdAt: this.iso(), invitedAt: null, booking: null, notes: '' };
     this.data.signups.push(s); this.write(); return { signup: s, isNew: true };
   }
@@ -73,6 +73,21 @@ class Signups {
     const s = this.get(id); if (!s) return null;
     (s.conversations ||= []).push({ at: c.at, seconds: c.seconds, finished: !!c.finished, file: c.file });
     s.conversation = { at: c.at, finished: !!c.finished, summary: c.summary || null };   // talked, even before the summary is written
+    this.write(); return s;
+  }
+  // "Look me up" (public-lookup.js): asked at the end of the consent page; what was found; what they confirmed.
+  // status: searching | ready (waiting for them) | confirmed | rejected (not them / they removed it) | none (nothing found) | failed
+  setLookup(id, patch) {
+    const s = this.get(id); if (!s) return null;
+    s.lookup = { ...(s.lookup || {}), ...patch, updatedAt: this.iso() };
+    this.write(); return s;
+  }
+  // Their answer on the review: the lines they keep (possibly reworded), or "not me" / "don't use any of it".
+  confirmLookup(id, { keep, reject }) {
+    const s = this.get(id); if (!s?.lookup) throw Error('Nothing to confirm.');
+    if (reject) { s.lookup = { ...s.lookup, status: 'rejected', confirmed: null, rejected: reject === 'notme' ? 'not me' : 'removed', answeredAt: this.iso() }; this.write(); return s; }
+    const items = (Array.isArray(keep) ? keep : []).map((x) => clean(x, 300)).filter(Boolean).slice(0, 12);
+    s.lookup = { ...s.lookup, status: items.length ? 'confirmed' : 'rejected', confirmed: items.length ? { items, at: this.iso() } : null, rejected: items.length ? null : 'removed', answeredAt: this.iso() };
     this.write(); return s;
   }
   // Safety from the sign-up conversation: the principles they ticked, and their limits checklist.

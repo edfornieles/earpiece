@@ -27,7 +27,7 @@ const { loadRoomMics, RoomMics } = require('./roommics');
 const { Registry, decodePhotos } = require('./registry');
 const { ProgramStore, ProgramRunner } = require('./programs');
 const { generateProgram } = require('./program-drafts');
-const { RoomObserver } = require('./room');
+const { RoomObserver, analyseFrame } = require('./room');
 let generatingProgram=false;
 const programStore = new ProgramStore(path.join(__dirname, 'programs'));
 let programRunner;
@@ -597,13 +597,16 @@ function roomChanged(text) {
 // Every furniture move goes through here (the camera's room check, the desk, an undo): remember it and tell Mother.
 const planCentre = (fp) => [0, 1].map((i) => fp.points.reduce((a, p) => a + p[i], 0) / fp.points.length);
 const moveFootprint = roomObserver.moveFootprint.bind(roomObserver);
-roomObserver.moveFootprint = (name, delta, by = 'desk') => {
+roomObserver.moveFootprint = (name, delta, by = 'desk', review = null) => {
   const before = roomObserver.config.floorPlan?.footprints?.find((f) => f.name === name), from = before && planCentre(before);
-  const plan = moveFootprint(name, delta); if (!plan) return plan;
+  const plan = moveFootprint(name, delta, by, review); if (!plan) return plan;
   const to = planCentre(plan.footprints.find((f) => f.name === name));
   if (by === 'undo') roomChanged(`Correction from the desk: ${name} has not moved after all; it is ${world.spot(name, to)}.`);
   else {
-    const e = world.moved({ name, from, to, delta: [to[0] - from[0], to[1] - from[1]], by });
+    const after=plan.footprints.find(f=>f.name===name);
+    const turnedDeg=before && Number.isFinite(review?.angleRad) ? angleDifference(tabletopAngle(after.points),tabletopAngle(before.points))*180/Math.PI : 0;
+    const e = world.moved({ name, from, to, delta: [to[0] - from[0], to[1] - from[1]], by, ...(turnedDeg ? {before:before.points,turnedDeg} : {}) });
+    if (by === 'reviewed-floor-contacts' || by === 'reviewed-estimate') { delete world.mem.confirmed[name]; world.save(); }
     logEvent('room_memory', e);
     roomChanged(`${name} has been moved ${e.distanceM} m${e.way ? ' ' + e.way : ''}: it is now ${e.to}${e.from && e.from !== e.to ? ` (it was ${e.from})` : ''}. Your map is updated.`);
   }
@@ -618,6 +621,7 @@ roomObserver.fitTabletop = (input, by = 'desk') => {
   const error = fitTabletop(input), after = roomObserver.config.floorPlan.footprints.find((f) => f.name === input.name);
   const from = planCentre(before), to = planCentre(after), turnedDeg = angleDifference(tabletopAngle(after.points), tabletopAngle(before.points)) * 180 / Math.PI;
   const e = world.moved({ name: input.name, from, to, delta: [to[0] - from[0], to[1] - from[1]], by, before: before.points, turnedDeg });
+  if (!roomObserver.cals()[input.cameraId]?.checked) { delete world.mem.confirmed[input.name]; world.save(); }
   logEvent('room_memory', { ...e, fitError: error });
   roomChanged(`${input.name} has been ${turnedDeg >= 3 ? `turned about ${Math.round(turnedDeg)} degrees and ` : ''}moved ${e.distanceM} m${e.way ? ' ' + e.way : ''}: it is now ${e.to}. Your map is updated.`);
   return error;
@@ -640,27 +644,50 @@ const identity = new Identity({ root: __dirname, registry, cameras, tracking: ro
 roomObserver.tracking.faceStatus = (now) => identity.status(now);
 // Named studio objects found by description in the tracking camera (local OWLv2), placed on the floor plan.
 const { ObjectFinder } = require('./objects-finder');
+function placementCalibration() {
+  const cal = roomObserver.cals()[roomObserver.tracking.cameraId];
+  if (!cal || cal.needsReview) return 'Calibrate this camera view before automatic placement.';
+  if (!cal.checked) return (cal.position || 'This view') + ' has ' + (cal.points?.length || 0) +
+    ' mapping points. Add one extra floor-point match to check accuracy before automatic placement.';
+  if (cal.maxErrorM > 0.2) return 'Accuracy check error is ' + Math.round(cal.maxErrorM * 100) +
+    ' cm. Review the anchors to bring it within 20 cm before automatic placement.';
+  return '';
+}
 const finder = new ObjectFinder({ root: __dirname, cameras, tracking: roomObserver.tracking, room: roomObserver, identity, log: (s) => console.log('  ' + s), hooks: {
   // Both voice modes depend on timely local audio and network work.
   gate: ({ force }) => [...sessions.values()].some((s) =>
     s.thinking || s.speaking || s.live?.busy || s.live?.responding || s.live?.userSpeaking) ? { why: 'waiting for the voice to finish', urgent: true }
     : !force && cpuBusy > 0.85 ? { why: 'waiting for the Mac to be less busy' } : null,
-  canAuto: (name) => !world.held(name),
-  confirmed: (name, now) => world.confirmed(name, now),
+  canAuto: (name) => !world.held(name) && !placementCalibration(),
+  viewKey: id => {
+    const active = roomObserver.active[id];
+    const view = active?.viewId || (!active && cameraViews.views(id).find(v => v.name.toLowerCase() === 'home')?.id);
+    return view ? id + ':' + view : null;
+  },
+  confirmed: (name, now) => { if (!placementCalibration()) world.confirmed(name, now); },
   checked: (now) => { world.checked(now); logEvent('room_check', { objects: finder.status(now).objects.map((o) => ({ name: o.name, area: o.area, score: o.score })) }); },
 } });
 finder.lastCheckAt = world.mem.lastCheckAt || 0;
-roomObserver.tracking.finderStatus = (now) => finder.status(now);
+roomObserver.tracking.finderStatus = (now) => ({ ...finder.status(now), confirmed: world.mem.confirmed, placementWarning: placementCalibration() });
 const { PoseTracker } = require('./pose-tracker');
 const pose = new PoseTracker({ root: __dirname, cameras, room: roomObserver, identity, log: (s) => console.log('  ' + s) });
 roomObserver.tracking.poseStatus = () => pose.status();
 const { CameraViews } = require('./camera-views');
 const cameraViews = new CameraViews({ root: __dirname, cameras, room: roomObserver, identity, log: (s) => console.log('  ' + s) });
+setInterval(() => {
+  for (const cam of cameras) if (cameraViews.controllable(cam)) {
+    cameraViews.probe(cam.id, { force: false }).catch(e => console.log('  camera position: ' + e.message));
+  }
+}, 3000).unref();
 setInterval(() => { cameraViews.checkFixed().catch((e) => console.log('  camera check: ' + e.message)); }, 60000).unref();
-finder.h.paused = id => cameraViews.moving(id);
+finder.h.paused = id => cameraViews.moving(id) || (cameraViews.surveys.get(id)?.running && cameraViews.surveys.get(id)?.mode==='inventory');
 // A camera that comes to rest on a different saved view is worth a furniture check. A quick look for Mother
 // (it returns to where it was), a follow turn or a hand nudge is not: each would reload the 7 GB finder.
 const restingView = new Map();
+cameraViews.onInvalidated = (id, at) => {
+  finder.viewChanged(id, at);
+  if (pose.cameraId === id) pose.viewChanged(at);
+};
 cameraViews.onSettled = (id, action, at) => {
   finder.viewChanged(id, at);
   if (pose.cameraId === id) pose.viewChanged(at);
@@ -676,11 +703,16 @@ function startCameraSweep(id, auto = false) {
   if (!finder.enabled || !finder.ready) throw Error('Enable furniture checks before sweeping.');
   return cameraViews.sweep(id, async view => {
     const started=Date.now();
-    finder.checkNewView(`sweep · ${view.name}`);
+    const ticket = finder.checkNewView(`sweep · ${view.name}`, { force: !auto });
     while(Date.now()-started<270000){
       await new Promise(resolve=>setTimeout(resolve,1000));
       if (!finder.enabled || roomObserver.tracking.cameraId!==id || (auto && onVisit())) break;
-      if (finder.lastCheckAt>=started) return;
+      if (finder.lastResult?.id === ticket.id) {
+        if (!finder.lastResult.done) throw Error('Furniture check could not finish at ' + view.name + '.');
+        const objects = finder.status().objects.filter(o => o.visible);
+        return { seen: objects.map(o => o.name), located: objects.filter(o => o.floor).map(o => o.name),
+          placementWarning: placementCalibration() };
+      }
       if (!finder.check && !finder.wanted) break;
     }
     finder.stop();
@@ -697,7 +729,7 @@ setInterval(()=>{
   sweep.nextAt=Date.now()+300000;
   startCameraSweep(id, true).catch(error=>{sweep.error=error.message;});
 },10000);
-pose.paused = (id) => cameraViews.moving(id);
+pose.paused = (id) => cameraViews.moving(id) || (cameraViews.surveys.get(id)?.running && cameraViews.surveys.get(id)?.mode==='inventory');
 roomObserver.tracking.cameraStatus = () => cameraViews.statusAll();
 roomObserver.h.viewCalibrated = (cam, vid) => cameraViews.refreshRef(cam, vid);
 setInterval(() => cameraViews.tick(), 400);
@@ -851,6 +883,17 @@ const server = http.createServer(async (req, res) => {
     if (!ctl || !file || !fs.existsSync(file)) { res.writeHead(ctl ? 404 : 403); return res.end(); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-store' }); return fs.createReadStream(file).pipe(res);
   }
+  const previewPic = /^\/cam\/([\w-]+)\/preview\.jpg$/.exec(p);
+  if (previewPic) {
+    if (!mon) { res.writeHead(403); return res.end(); }
+    const cam = cameras.find(c => c.id === previewPic[1]);
+    if (!cam) { res.writeHead(404); return res.end(); }
+    if (!cam.frame || Date.now() - cam.frameAt > 3000) {
+      res.writeHead(503, { 'cache-control': 'no-store' }); return res.end('Waiting for a fresh camera picture.');
+    }
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-frame-at': String(cam.frameAt) });
+    return res.end(cam.frame);
+  }
   const fullPic = /^\/cam\/([\w-]+)\/full\.jpg$/.exec(p);
   if (fullPic) {   // newest full-resolution frame, for the follow view (only while tracking reads the main stream)
     if (!mon) { res.writeHead(403); return res.end(); }
@@ -910,6 +953,16 @@ const server = http.createServer(async (req, res) => {
         settings.movableCams = ids; saveSettings(); cameraLending.setMovable(ids);
         logWho('camera_lending', { ...whoLabel(who), movable: ids });
         return json(res, { ok: true, lending: cameraLending.status() });
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
+    if (p === '/api/live-voice') {   // GET: which service runs Live mode | POST {provider:'openai'|'gemini'} (applies to the next phone that starts)
+      if (req.method !== 'POST') return json(res, liveVoiceView());
+      try {
+        const d = await readBody(req, 1e3);
+        if (!['openai', 'gemini'].includes(d.provider)) throw Error('Choose openai or gemini.');
+        if (!liveKey(d.provider)) throw Error(d.provider === 'gemini' ? 'No Gemini key: add GEMINI_API_KEY to the .env file and restart Mother.' : 'No OpenAI key in the .env file.');
+        liveProvider = d.provider; logWho('live_provider', { ...whoLabel(who), provider: liveProvider });
+        return json(res, { ok: true, ...liveVoiceView() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
     if (p === '/api/sequences') {   // GET: the saved sequences | POST {op:'save', sequence} | {op:'delete', id}
@@ -1042,6 +1095,14 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
     if (req.method === 'POST' && p !== '/api/room' && p !== '/api/sound') logWho('desk_request', { ...whoLabel(who), path: p, ...(u.searchParams.get('s') ? { folder: u.searchParams.get('s') } : {}) });
+    if (p === '/api/furniture-evidence') {
+      const evidence = finder.evidence.get(u.searchParams.get('name'));
+      if (!evidence || evidence.at !== Number(u.searchParams.get('at'))) {
+        res.writeHead(404); return res.end('This observation has expired. Select the object again.');
+      }
+      res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' });
+      return res.end(evidence.frame);
+    }
     // A desk whose live connection keeps failing says so here (plain requests still get through), so the log shows it.
     if (p === '/api/desk-problem' && req.method === 'POST') {
       const d = await readBody(req, 2e3).catch(() => ({}));
@@ -1074,13 +1135,19 @@ const server = http.createServer(async (req, res) => {
         if(req.method==='POST'){
           const d=await readSetupBody(req);
           if(!ROOM_QUIET.has(d.action)&&d.op!=='probe')logWho('desk_request',{...whoLabel({...who,remote:who.remote}),path:p,action:d.action,...(d.name?{name:String(d.name).slice(0,100)}:{}),...(d.cameraId?{camera:d.cameraId}:{}),...(typeof d.op==='string'?{op:d.op}:{})});
-          if(d.action==='observe')await roomObserver.observe(d.cameraId,d.question);
+          if(d.action==='furnitureSize'){
+            roomObserver.setFurnitureSize(d);
+            delete world.mem.confirmed[d.name]; world.save();
+          }
+          else if(d.action==='observe')await roomObserver.observe(d.cameraId,d.question);
           else if(d.action==='start')roomObserver.start(d.cameraId,d.interval);
           else if(d.action==='stop')roomObserver.stop();
           else if(d.action==='save'){
             roomObserver.save(d);
             for (const session of sessions.values()) if (session.live) session.live.setInstructions(liveInstructions());
           }
+          else if(d.action==='reviewFurnitureEstimate'){roomObserver.reviewFurnitureEstimate(d);}
+          else if(d.action==='reviewFloorContacts'){roomObserver.reviewFloorContacts(d);}
           else if(d.action==='fitTabletop'){
             const error=roomObserver.fitTabletop(d,'desk');
             return json(res,{errorM:error});
@@ -1127,6 +1194,19 @@ const server = http.createServer(async (req, res) => {
               }
             }
             else if(d.op==='autoSweep')cameraViews.setAutoSweep(id,d.on);
+            else if(d.op==='lookAround'){
+              if(onVisit())throw Error('Look all around between phone visits so the camera and voice stay available.');
+              if(cameraViews.survey(id).running || cameraViews.moving(id))throw Error('The camera is busy.');
+              finder.stop();
+              const run=cameraViews.lookAround(id,async(view,frame)=>{
+                if(onVisit())throw Error('Waiting for the performance.');
+                const result=await analyseFrame({frame,context:{room:roomObserver.config.name},
+                  question:'Inventory this camera direction. Identify visible workbench, small dark stool, white tall stool, blue office chair, armchair, desk and television when present. Describe their relations to fixed walls and features. No exact floor coordinates or angle estimates. Furniture can have moved. Report occlusion and uncertainty. This is an uncalibrated inspection image.'});
+                logEvent('room_inventory',{cameraId:id,view:view.name,summary:result.summary});
+                return {summary:result.summary,seen:result.objects.map(o=>o.name),located:[],uncertainties:result.uncertainties};
+              },()=>!onVisit());
+              run.catch(error=>{cameraViews.survey(id).error=error.message;});
+            }
             else if(d.op==='sweep'){
               if(cameraViews.sweepViews(id).length<2)throw Error('Save and calibrate a second camera view first.');
               if(cameraViews.follow.on && cameraViews.follow.cameraId===id)throw Error('Pause physical follow to run a sweep.');
@@ -1182,8 +1262,8 @@ const server = http.createServer(async (req, res) => {
         phones: [...sessions.values()].filter((t) => t.ws && !t.waiting).map((t) => ({ id: t.id, play: !!t.play, live: !!t.live, perception: (t.live ? liveTrackingNote(t.id) : perceptionFor(t.id)) + roomNow(t.id), look: lastLook.get(t.id) || null })),
         world: { ...world.view(now), furniture: (roomObserver.config.floorPlan?.footprints || []).map(f => {
           const sighting = v.finder?.objects?.find(o => o.name === f.name);
-          return { name:f.name, confirmedAt:world.mem.confirmed[f.name] || null, blocked:!!sighting?.blocked, seen:!!sighting?.visible, placed:!!sighting?.floor };
-        }), finder: (({ mode, ready, error, check, nextCheckAt }) => ({ mode, ready, error, check, nextCheckAt }))(finder.status(now)) } });
+          return { name:f.name, confirmedAt:world.mem.confirmed[f.name] || null, blocked:!!sighting?.blocked, seen:!!sighting?.visible, placed:!!sighting?.floor, observedEstimate:sighting?.observedEstimate || null };
+        }), finder: (({ mode, ready, error, check, nextCheckAt }) => ({ mode, ready, error, check, nextCheckAt, placementWarning: placementCalibration() }))(finder.status(now)) } });
     }
     if (p === '/api/diagnostics') {   // one place to see what is going on: phones, connection history, program, perception
       const v = roomObserver.tracking.view(), now = Date.now();
@@ -1689,7 +1769,12 @@ async function freeSenses(s) {
 }
 // ---- Live mode (OpenAI Realtime): see live-agent.js ----
 const { LiveAgent } = require('./live-agent');
-const liveAvailable = () => process.env.LIVE_MODE !== 'off' && !!process.env.OPENAI_API_KEY;
+const { GeminiLiveAgent } = require('./gemini-live-agent');
+// Which service runs Live mode: 'openai' (Realtime) or 'gemini' (Gemini Live). Set LIVE_PROVIDER, or switch it on the desk.
+let liveProvider = process.env.LIVE_PROVIDER === 'gemini' ? 'gemini' : 'openai';
+const liveKey = (p = liveProvider) => p === 'gemini' ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;
+const liveAvailable = () => process.env.LIVE_MODE !== 'off' && !!liveKey();
+const liveVoiceView = () => ({ provider: liveProvider, keys: { openai: !!liveKey('openai'), gemini: !!liveKey('gemini') }, on: process.env.LIVE_MODE !== 'off' });
 const LIVE_RULES = '\nYou are Mother, a voice in the participant\'s earpiece in an artist\'s studio. You see fresh pictures from the available room cameras, sometimes with a close-up and floor-plan tracking notes. The same person may appear in multiple views. Only the tracking camera supplies floor positions. Keep identity uncertain when the views do not establish it. Use each observation at its stated confidence. Distinguish what is visible now from the reviewed map, a participant report, or a last sighting. An item in the map or mentioned by the participant is not visual evidence. If a camera does not cover the item, say it is outside the current view and do not infer that it is absent. When a relevant area is outside the current view, use look_around with a saved view or a short pan or tilt, especially when asked to check something. Wait for the resulting camera image before answering. If a check fails or the saved views do not cover the area, state what you could verify. A camera check does not change the map or make a walking route safe. Treat a suggested change as tentative, and ask when an action is ambiguous. Speak naturally and briefly, one or two sentences, like someone present in the room. Lines in square brackets are notes from the system, not speech; when one says the participant did something, you may react to it.';
 function scaledJpeg(jpeg, width, b) {
   const crop = b ? (() => { const m = 0.25, x = Math.max(0, b.x - b.w * m), y = Math.max(0, b.y - b.h * 0.1), w = Math.min(1 - x, b.w * 1.5), h = Math.min(1 - y, b.h * 1.2); return `crop=iw*${w.toFixed(4)}:ih*${h.toFixed(4)}:iw*${x.toFixed(4)}:ih*${y.toFixed(4)},`; })() : '';
@@ -1747,7 +1832,8 @@ function startLive(s) {
       direction: { type: 'string', enum: directions },
     }, additionalProperties: false },
   }] : [];
-  const live = new LiveAgent({ key: process.env.OPENAI_API_KEY, model: process.env.OPENAI_REALTIME_MODEL, voice: process.env.OPENAI_REALTIME_VOICE,
+  const gemini = liveProvider === 'gemini', Agent = gemini ? GeminiLiveAgent : LiveAgent;
+  const live = new Agent({ key: liveKey(), model: gemini ? process.env.GEMINI_LIVE_MODEL : process.env.OPENAI_REALTIME_MODEL, voice: gemini ? process.env.GEMINI_LIVE_VOICE : process.env.OPENAI_REALTIME_VOICE,
     instructions: liveInstructions(),
     hooks: {
       tools,
@@ -1809,7 +1895,7 @@ function startLive(s) {
       log: (type, data) => logEvent(type, { id: s.id, ...data }),
     } });
   live.onReady = () => live.respond('start', '[Play has started. Greet them in one sentence, say what you see of them right now, and invite them to move around and ask what you notice.]');
-  s.live = live; live.open(); logEvent('live_start', { id: s.id });
+  s.live = live; live.open(); logEvent('live_start', { id: s.id, provider: liveProvider });
 }
 function systemPrompt(s) {
   if (s.debrief) return debrief.interviewerPrompt({ name: s.name, guide: s.debrief.guide, dossier: s.debrief.dossier, minutes: s.debrief.minutes });
@@ -2258,7 +2344,11 @@ function roomNow(id) {
     ...(v.objects||[]).filter(o=>o.proposal&&o.binding).map(o=>o.binding.footprint),
     ...(v.finder?.objects||[]).filter(o=>o.proposal).map(o=>o.name)
   ];
-  return around + world.note(now) + (proposals.length ? ' The camera thinks these may have moved (not confirmed, treat as a maybe): '+[...new Set(proposals)].join(', ')+'.' : '');
+  const observations=(v.finder?.objects||[]).filter(o=>o.observedEstimate).map(o=>{
+    const p=o.observedEstimate.p;
+    return o.name+' appears '+world.spot(o.name,p)+' (approximate floor estimate, uncertainty about '+o.observedEstimate.radiusM+' m)';
+  });
+  return around + world.note(now) + (observations.length ? ' Latest visual estimates: '+observations.join('; ')+'.' : '') + (proposals.length ? ' The camera thinks these may have moved (not confirmed, treat as a maybe): '+[...new Set(proposals)].join(', ')+'.' : '');
 }
 // For Live mode, which sees pictures itself: what floor tracking adds, never a claim about eyesight.
 function liveTrackingNote(id) {

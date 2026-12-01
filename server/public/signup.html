@@ -48,6 +48,12 @@ button:disabled{opacity:.3;cursor:default}
 .cam-frame{position:relative;flex:1;min-height:0;display:flex}.cam-frame video{flex:1}
 .cam-guide{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}.cam-guide svg{height:72%;width:auto;max-width:90%}
 .photo.has{padding:0;background:#000}.photo img{width:100%;height:100%;object-fit:contain;display:block}
+.pron{border:0;padding:0;margin:20px 0 0;min-width:0}.pron legend{padding:0;font-size:13px;font-weight:700;margin:0 0 4px}.pron legend small{font-weight:400;color:var(--dim)}
+.pchoices{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pchoices label{position:relative;cursor:pointer}.pchoices input{position:absolute;opacity:0;pointer-events:none}
+.pchoices span{display:block;border:1px solid var(--ink);padding:8px 12px;font-size:15px;font-weight:700}
+.pchoices input:checked+span{background:var(--ink);color:var(--paper)}.pchoices input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+#pronouns{margin-top:8px}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 /* the conversation */
 .talk-parts{display:grid;grid-template-columns:repeat(2,1fr);border:1px solid var(--ink);margin:18px 0}
@@ -119,7 +125,10 @@ button:disabled{opacity:.3;cursor:default}
   <label class="f" for="name">Your name</label><input type="text" id="name" autocomplete="name" autocapitalize="words" maxlength="80">
   <label class="f" for="email">Email</label><input type="email" id="email" autocomplete="email" inputmode="email" maxlength="120">
   <label class="f" for="phone">Phone <small>optional</small></label><input type="tel" id="phone" autocomplete="tel" maxlength="40">
-  <label class="f" for="pronouns">Pronouns <small>optional</small></label><input type="text" id="pronouns" maxlength="40" placeholder="e.g. she/her, they/them">
+  <fieldset class="pron"><legend class="f">Pronouns <small>optional</small></legend>
+    <div class="pchoices"><label><input type="radio" name="pron" value="she/her"><span>she/her</span></label><label><input type="radio" name="pron" value="he/him"><span>he/him</span></label><label><input type="radio" name="pron" value="they/them"><span>they/them</span></label><label><input type="radio" name="pron" value="other"><span>Another</span></label><label><input type="radio" name="pron" value="none"><span>Prefer not to say</span></label></div>
+    <input type="text" id="pronouns" maxlength="40" placeholder="Your pronouns" aria-label="Your pronouns" hidden>
+  </fieldset>
   <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
   <label class="check"><input type="checkbox" id="adult"> I am 18 or over.</label>
   <label class="check"><input type="checkbox" id="contact"> You can email me about the schedule and my booking.</label>
@@ -273,6 +282,10 @@ document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
   if (!err) show(b.dataset.go);
 });
 // keep what they typed if the page reloads (some phones reload after taking a photo)
+// pronouns: a choice; "Another" opens a short text box
+const pronouns = () => { const v = document.querySelector('input[name=pron]:checked')?.value; return v === 'other' ? $('pronouns').value.trim() : v === 'none' || !v ? '' : v; };
+document.querySelectorAll('input[name=pron]').forEach((r) => { r.checked = store.getItem('pron') === r.value; r.onchange = () => { store.setItem('pron', r.value); $('pronouns').hidden = r.value !== 'other'; if (r.value === 'other') $('pronouns').focus(); }; });
+$('pronouns').hidden = store.getItem('pron') !== 'other';
 for (const id of ['name', 'email', 'phone', 'pronouns', 'sig']) { $(id).value = store.getItem(id) || ''; $(id).oninput = () => store.setItem(id, $(id).value); }
 for (const id of ['adult', 'contact', 'agree']) { $(id).checked = store.getItem(id) === '1'; $(id).onchange = () => store.setItem(id, $(id).checked ? '1' : ''); }
 document.querySelectorAll('input[name=face]').forEach((r) => { r.checked = store.getItem('face') === r.value; r.onchange = () => store.setItem('face', r.value); });
@@ -398,7 +411,7 @@ $('submit').onclick = async () => {
   const b = $('submit'); b.disabled = true; b.textContent = 'Signing up…'; $('e-free').textContent = '';
   try {
     const r = await fetch('/signup/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
-      name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: $('pronouns').value.trim(), website: $('website').value,
+      name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: pronouns(), website: $('website').value,
       adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos: face() === 'yes' ? photos : {}, free: [...free], version: info?.version }) });
     const d = await r.json();
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');

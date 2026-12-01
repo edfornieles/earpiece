@@ -179,3 +179,9 @@ body.live-desk #grid > .card .log { min-height: 300px; max-height: 52vh; overflo
 /* camera picker on the desk: the chosen camera is inverted */
 body.live-desk .cs-cams button.sel, body.live-desk .cs-cams button.sel:hover { background: var(--fg); color: var(--bg); }
 body.live-desk .cs-view.here { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+/* menus: one drawn arrow with room before the border (the browser's own arrow sat against it) */
+:is(body.mother-shell, body.stendig) select:not([multiple]) {
+  -webkit-appearance: none; appearance: none; padding-right: 36px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 18px top 52%, right 13px top 52%; background-size: 5px 5px; background-repeat: no-repeat; }

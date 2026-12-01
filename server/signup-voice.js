@@ -18,7 +18,7 @@ const PRINCIPLES = [
   { id: 'break', title: 'Break', text: 'Say "break" and things carry on, but gentler, or Mother moves on to something else. If you hear someone else say "break", ease off with them.' },
   { id: 'ok', title: 'OK', text: 'Make the OK sign with your hand (thumb and finger in a circle) to show others, without words, that what is happening is fine with you.' },
   { id: 'debrief', title: 'Debrief', text: 'Afterwards you talk with the team about how it was. Things can land later too, so you can get in touch any time.' },
-  { id: 'responsible', title: 'You are responsible for yourself', text: "You know yourself better than anyone. We will do our best to look after you, but only you can feel how something is for you from the inside. If anything doesn't feel right, we would really like you to tell us. Saying so is always welcome, and never a problem." },
+  { id: 'responsible', title: 'You are responsible for yourself', text: "This isn't another reality where your choices are taken away. You are still you: whatever the voice asks, you decide what you do, and you are responsible for your actions and how they affect the people around you." },
 ];
 // What can happen in the performance (from the scores), for their limits: yes / ask me first / no.
 const LIMITS = [

@@ -11,12 +11,21 @@ const EXPLAIN = {
   break: 'Break. This is for when you want to carry on, but not quite like this. Say "break", and things keep going, but gentler, or Mother moves you on to something else. If you hear someone else say "break", ease off with them.',
   ok: 'OK. This one is a hand sign, not a word: a circle made with your thumb and finger, the OK sign. Show it to the people around you, and it tells them, without words, that what\'s happening is fine with you.',
   debrief: 'Debrief. After you take part, you\'ll talk with the team about how it was. Sometimes these things land later, a day or a week after. So you can get in touch with us any time, about anything.',
-  responsible: 'And last: you are responsible for yourself. You know yourself better than anyone. We\'ll do our very best to look after you, but only you can feel how something is, from the inside. So if anything doesn\'t feel right, we would really like you to tell us. Saying so is always welcome.',
+  responsible: 'And last: you are responsible for yourself. Mother isn\'t another reality where your choices are taken away from you. You\'re still you. Whatever the voice in your ear asks, you decide what you do, and you are still responsible for your actions, and for how they affect the people around you.',
 };
 // A little faster than the voice speaks naturally (pitch unchanged). Speed is set here, never in words to the voice: it reads them out.
 const TEMPO = Number(process.env.SIGNUP_EXPLAIN_TEMPO || 1.15);
 const MODELS = () => [process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview'];
 
+// From raw speech (WAV or MP3) to the MP3 people hear. The words start at full level from the very first instant, which
+// clicks in a speaker as playback starts: so a fifth of a second of silence first, and a very short fade-in. A little faster.
+// Returns false if ffmpeg is missing.
+function finish(src, out) {
+  const r = require('child_process').spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', src, '-ac', '1',
+    '-af', `afade=t=in:d=0.015,atempo=${TEMPO},adelay=200:all=1,afade=t=out:st=0:d=0:silence=1`.replace(',afade=t=out:st=0:d=0:silence=1', ''), '-b:a', '64k', out + '.tmp.mp3']);
+  if (r.status !== 0) return false;
+  fs.renameSync(out + '.tmp.mp3', out); return true;
+}
 function wav(pcm, rate = 24000) {
   const h = Buffer.alloc(44);
   h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
@@ -31,7 +40,7 @@ class SignupExplain {
     this.making = new Map();
   }
   voice() { return process.env.GEMINI_SIGNUP_VOICE || process.env.GEMINI_LIVE_VOICE || 'Kore'; }
-  version(id) { return crypto.createHash('sha256').update(`v3|${TEMPO}|` + this.voice() + EXPLAIN[id]).digest('hex').slice(0, 10); }   // changes whenever the words or speed change
+  version(id) { return crypto.createHash('sha256').update(`v5|${TEMPO}|` + this.voice() + EXPLAIN[id]).digest('hex').slice(0, 10); }   // changes whenever the words or speed change
   file(id) { return path.join(this.dir, `${id}-${this.version(id)}.mp3`); }
   // The WAV for one principle: from the cache, or made now (several people asking at once share one request).
   async audio(id) {
@@ -60,9 +69,8 @@ class SignupExplain {
         fs.mkdirSync(this.dir, { recursive: true });
         const w = f.replace(/\.mp3$/, '.wav');
         fs.writeFileSync(w, wav(Buffer.from(part.inlineData.data, 'base64'), rate));
-        // small enough for mobile data (about a tenth of the WAV); the WAV is used if ffmpeg is missing
-        const r2 = require('child_process').spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', w, '-ac', '1', '-filter:a', `atempo=${TEMPO}`, '-b:a', '64k', f + '.tmp.mp3']);
-        if (r2.status === 0) { fs.renameSync(f + '.tmp.mp3', f); fs.rmSync(w, { force: true }); } else return w;
+        // cleaned and small enough for mobile data; the WAV is used if ffmpeg is missing
+        if (finish(w, f)) fs.rmSync(w, { force: true }); else return w;
         this.log('signup_explain_made', { principle: id, model });
         return f;
       } catch (e) { last = e; }
@@ -73,4 +81,4 @@ class SignupExplain {
   async prepare() { for (const id of Object.keys(EXPLAIN)) { try { await this.audio(id); } catch (e) { this.log('signup_explain_failed', { principle: id, error: e.message }); } } }
 }
 
-module.exports = { SignupExplain, EXPLAIN, TEMPO };
+module.exports = { SignupExplain, EXPLAIN, TEMPO, finish };

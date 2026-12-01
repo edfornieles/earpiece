@@ -1080,6 +1080,7 @@ const server = http.createServer(async (req, res) => {
         return json(res, { ok: true, lending: cameraLending.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
+    if (p === '/api/signup-talking') return json(res, { talking: signupVoice.talking });   // sign-up conversations in progress right now
     if (p === '/api/participant-profile') {   // ?pid=… (or all people on phones now): the profile, the short text Mother uses, and the rules
       const one = (pid) => { const x = signupFor(pid); if (!x) return null; const sum = x.conversation?.summary || null;
         return { pid, name: x.name, phone: [...sessions.values()].find((s) => s.ws && s.pid === pid)?.id || null, profile: sum, forMother: profileText(sum), rules: rulesFor(sum, x.safety), markdown: sum ? profileMarkdown(x) : '' }; };

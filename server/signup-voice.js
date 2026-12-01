@@ -93,6 +93,7 @@ class SignupVoice {
     this.live = new Set();
   }
   available() { return !!this.key(); }
+  get talking() { return this.live.size; }
   guide() {
     const own = path.join(this.root, 'signup-conversation.md'), draft = path.join(this.root, 'signup-conversation.example.md');
     return stripComments(fs.readFileSync(fs.existsSync(own) ? own : draft, 'utf8')).trim();
@@ -101,7 +102,7 @@ class SignupVoice {
   brief() { try { return stripComments(fs.readFileSync(path.join(this.root, 'project-brief.md'), 'utf8')).trim(); } catch { return ''; } }
   instructions(s) {
     const consent = s.consent?.text || this.registry.consent().text, brief = this.brief();
-    return `${this.guide()}${brief ? `\n\n# What you know about the work\nBelow is Ed's brief on Mother. Use it to talk about the work: answer from it, at the depth the person wants, and never invent beyond it. It was written for a guide talking to the public; in this sign-up conversation three things override it: (1) the person has signed the consent form below, and its description of how the voice works and what is recorded is what applies to them; (2) the safety principles they ticked (listed below) are the confirmed protocol for them, so you can say what cut and break do; (3) you do not perform any of the four Mothers here: you are the welcoming voice of the sign-up. If they ask whether a real AI will direct them: the imagined intelligence is performed by a human control team working with current AI; in practice the voice in their earpiece is sometimes AI software the team uses, and sometimes a person from the team, as the consent form says. You yourself, in this conversation, are AI software.\n\n${brief}` : ''}\n\n# The person you are talking with\nName they signed up with: ${s.name}.` +
+    return `LANGUAGE: always speak English. Never switch language because of something you hear; speech is often misheard.\n\n${this.guide()}${brief ? `\n\n# What you know about the work\nBelow is Ed's brief on Mother. Use it to talk about the work: answer from it, at the depth the person wants, and never invent beyond it. It was written for a guide talking to the public; in this sign-up conversation three things override it: (1) the person has signed the consent form below, and its description of how the voice works and what is recorded is what applies to them; (2) the safety principles they ticked (listed below) are the confirmed protocol for them, so you can say what cut and break do; (3) you do not perform any of the four Mothers here: you are the welcoming voice of the sign-up. If they ask whether a real AI will direct them: the imagined intelligence is performed by a human control team working with current AI; in practice the voice in their earpiece is sometimes AI software the team uses, and sometimes a person from the team, as the consent form says. You yourself, in this conversation, are AI software.\n\n${brief}` : ''}\n\n# The person you are talking with\nName they signed up with: ${s.name}.` +
       (s.pronouns ? ` Pronouns: ${s.pronouns}.` : '') +
       (s.face != null ? ` Face matching: ${s.face ? 'they agreed to it' : 'they said no to it'}.` : '') +
       `\nThe safety principles they read and ticked on the page: ${PRINCIPLES.filter((p) => s.safety?.principles?.[p.id]).map((p) => `${p.title} (${p.text})`).join(' ') || 'none yet'}` +
@@ -124,6 +125,9 @@ class SignupVoice {
     const why = this.refusal(s);
     if (why) { send({ type: 'error', text: why }); return ws.close(); }
     const started = new Date(), transcript = [], parts = [];
+    const folder = path.join(this.dir, s.id), file = path.join(folder, `conversation-${started.toISOString().replace(/[:.]/g, '-')}.json`);
+    let saveT = 0;
+    const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ name: s.name, started, inProgress: true, parts, transcript }, null, 2)); } catch {} }, 1000); };
     let done = false, finished = false, agent = null;
     const notes = [];
     const tell = (text) => { notes.push(text); flush(); };
@@ -134,11 +138,11 @@ class SignupVoice {
     };
     const t = () => Math.round((Date.now() - started) / 100) / 10;
     const end = async (reason) => {
-      if (done) return; done = true; clearTimeout(cap); this.live.delete(agent);
+      if (done) return; done = true; clearTimeout(cap); clearTimeout(saveT); this.live.delete(agent);
       try { agent?.close(); } catch {}
       this.log('signup_talk_end', { who: s.name, reason, seconds: Math.round(t()), finished });
       try { ws.close(); } catch {}
-      await this.save(s, { started, ended: new Date(), reason, finished, parts, transcript });
+      await this.save(s, { started, ended: new Date(), reason, finished, parts, transcript }, file);
     };
     const cap = setTimeout(() => { send({ type: 'error', text: 'That is the time we have today. Thank you.' }); end('time limit'); }, MAX_MINUTES * 60e3);
     agent = new this.Agent({ key: this.key(), model: process.env.GEMINI_LIVE_MODEL, voice: process.env.GEMINI_SIGNUP_VOICE || process.env.GEMINI_LIVE_VOICE || 'Kore',
@@ -148,8 +152,8 @@ class SignupVoice {
         audio: (pcm) => send(pcm),
         speechStarted: () => send({ type: 'flush' }),
         responseDone: () => { send({ type: 'idle' }); if (finished) setTimeout(() => end('finished'), 4000); else setTimeout(flush, 300); },
-        heard: (text) => { transcript.push({ who: 'person', text, t: t() }); send({ type: 'caption', who: 'you', text }); },
-        said: (text) => { transcript.push({ who: 'mother', text, t: t() }); send({ type: 'caption', who: 'mother', text }); },
+        heard: (text) => { transcript.push({ who: 'person', text, t: t() }); send({ type: 'caption', who: 'you', text }); saveSoon(); },
+        said: (text) => { transcript.push({ who: 'mother', text, t: t() }); send({ type: 'caption', who: 'mother', text }); saveSoon(); },
         canSpeak: () => !done,
         call: (name, args) => {
           if (name === 'move_to_part' && PARTS.includes(args.part)) { parts.push({ part: args.part, t: t() }); send({ type: 'part', part: args.part }); return { ok: true }; }
@@ -188,10 +192,8 @@ class SignupVoice {
     agent.open();
   }
 
-  async save(s, c) {
-    const folder = path.join(this.dir, s.id);
-    fs.mkdirSync(folder, { recursive: true });
-    const file = path.join(folder, `conversation-${c.started.toISOString().replace(/[:.]/g, '-')}.json`);
+  async save(s, c, file) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify({ name: s.name, ...c }, null, 2));
     if (!c.transcript.some((x) => x.who === 'person')) return;   // nothing said: keep the file, no summary
     const entry = { at: c.started.toISOString(), seconds: Math.round((c.ended - c.started) / 1000), finished: c.finished, file: path.relative(this.root, file) };

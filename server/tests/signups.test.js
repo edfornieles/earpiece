@@ -75,3 +75,15 @@ test('when people are free, asking them holds the place, and their answer books 
   assert.equal(s.get(ann.id).offer, null); assert.deepEqual(s.get(ann.id).free, []);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('signing up again with the same email starts fresh: no carried-over conversation or safety ticks', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'signups-again-')), s = new Signups(dir);
+  const a = s.add({ name: 'Eddie', email: 'same@example.com', adult: true, agree: true, contact: true }).signup;
+  s.setConversation(a.id, { at: 'x', seconds: 60, finished: true, file: 'f', summary: { preferredName: 'Eddie' } });
+  s.setSafety(a.id, { principle: 'cut' });
+  const b = s.add({ name: 'Henry Ford', email: 'same@example.com', adult: true, agree: true, contact: true }).signup;
+  assert.equal(b.id, a.id); assert.equal(b.name, 'Henry Ford');
+  assert.equal(b.conversation, null); assert.equal(b.safety, null);
+  assert.equal(b.conversations.length, 1);   // the earlier conversation stays on record
+  fs.rmSync(dir, { recursive: true, force: true });
+});

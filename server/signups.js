@@ -56,7 +56,9 @@ class Signups {
       consent: consent ? { version: consent.version, text: consent.text, agreedAt: this.iso() } : null, updatedAt: this.iso(),
     };
     const old = this.data.signups.find((s) => s.email === email && !s.removed);
-    if (old) { Object.assign(old, fields); this.write(); return { signup: old, isNew: false }; }
+    // Signing up again is a fresh start: earlier conversations stay on record, but Mother does not carry them on,
+    // and safety is ticked again (it may be someone else using the same email, as when testing).
+    if (old) { Object.assign(old, fields); old.conversation = null; old.safety = null; this.write(); return { signup: old, isNew: false }; }
     const s = { id: crypto.randomUUID(), token: crypto.randomBytes(18).toString('base64url'), ...fields, createdAt: this.iso(), invitedAt: null, booking: null, notes: '' };
     this.data.signups.push(s); this.write(); return { signup: s, isNew: true };
   }

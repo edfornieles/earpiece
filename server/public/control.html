@@ -237,7 +237,7 @@
     <button id="endsession" title="Stop recording and save; go back to standby to prepare the next session">End session</button>
     <span id="outside" class="outside" title="People using Mother from outside the studio"></span>
     <button id="peoplebtn" hidden title="Team: who can direct Mother from outside the studio">People</button>
-    <button id="privacy" class="privacy" hidden title="Shut out everyone outside the studio except owners">Private: off</button>
+    <button id="privacy" class="privacy" hidden title="Shut out everyone outside the studio except owners">Private</button>
     <span class="rec" id="recstate">REC</span>
   </nav>
 </header>
@@ -682,7 +682,9 @@ function paintAccess(a) {
   $('privatewall').style.display = 'none';
   paintPeople(a);
   const btn = $('privacy'); btn.hidden = !a.canPrivacy;
-  btn.classList.toggle('on', a.privacy); btn.textContent = a.privacy ? 'Private: ON' : 'Private: off';
+  // Just the word in a box: outlined when off, solid red when on.
+  btn.classList.toggle('on', a.privacy); btn.textContent = 'Private'; btn.setAttribute('aria-pressed', a.privacy ? 'true' : 'false');
+  btn.title = a.privacy ? 'Private is on: nobody outside the studio can get in except owners. Click to open up again.' : 'Private is off. Click to shut out everyone outside the studio except owners.';
   btn.onclick = () => {
     const others = a.people.filter((p) => !p.owner).map((p) => p.name);
     if (!a.privacy && others.length && !confirm(`Shut out ${others.join(', ')} and everyone else outside the studio?`)) return;

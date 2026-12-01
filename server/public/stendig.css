@@ -150,3 +150,8 @@ body.live-desk #showbar .gob { border-bottom: 0; margin-bottom: 0; }
 body.live-desk #peoplebox h3 { font-size: 34px; font-weight: 700; letter-spacing: -.05em; line-height: .95; text-transform: none; color: var(--fg); margin: 6px 0 14px; }
 body.live-desk #peoplebox h3 + * { margin-top: 0; }
 body.live-desk #peoplebox h3 a { font-size: 13px; letter-spacing: 0; font-weight: 700; }
+
+/* Private: just the word in a box. Off: outlined. On: solid red. */
+body.live-desk #privacy { background: transparent; color: var(--fg); border: 1px solid var(--line); font-weight: 700; padding: 8px 16px; }
+body.live-desk #privacy:hover:not(:disabled) { background: transparent; color: var(--fg); border-color: var(--hot); }
+body.live-desk #privacy.on, body.live-desk #privacy.on:hover { background: var(--hot); color: #fff; border-color: var(--hot); }

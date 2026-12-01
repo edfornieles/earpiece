@@ -30,7 +30,7 @@
     ['Perform', [['/control', 'Live desk'], ['/stage', 'Show view'], ['/debrief', 'Debrief']]],
     ['Scores', [['/programs', 'Sequences'], ['/score-library', 'Score library'], ['/brief', "Mother's brief"]]],
     ['Room', [['/room', 'Room']]],
-    ['Setup', [['/phones', 'Phones'], ['/screens', 'Screens'], ['/people', 'Participants'], ['/signups', 'Sign-up page'], ['/schedule', 'Schedule']]],
+    ['Setup', [['/phones', 'Phones'], ['/screens', 'Screens'], ['/people', 'Participants'], ['/signups', 'Sign-up page'], ['/schedule', 'Schedule'], ['/face-test', 'Face test']]],
     ['Archive', [['/library', 'Library'], ['/film', 'Films'], ['/files', 'Files'], ['/trash', 'Trash']]],
     ['Team', [['/team', 'Team']]],
   ];

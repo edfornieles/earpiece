@@ -46,3 +46,22 @@ test('registration views are sent together only for people who opted into matchi
  const enroll=id.sent.find(m=>m.op==='enroll');assert.deepEqual(enroll.paths,['front.jpg','left.jpg','right.jpg']);
  assert.ok(!id.sent.some(m=>m.pid==='p999999'));
 });
+test('the face test scores faces against the desk\'s naming, can stop learning, and saves a report',t=>{
+ const {id,root}=setup(t);
+ id.people=()=>[];id.registry.list.push({pid:'p222222',number:3,name:'Other Person',face:true,photo:'y'});
+ id.name('T1','p450031');
+ id.testStart({noLearn:true,label:'corner'});
+ const f=(pid,best,bestScore,emb=[0,0,1])=>({...face(pid,pid?bestScore:null),best:{pid:best,score:bestScore},emb});
+ id.onReply({op:'match',w:960,h:540,faces:[f('p450031','p450031',0.55)]});
+ id.onReply({op:'match',w:960,h:540,faces:[f(null,'p450031',0.33)]});
+ id.onReply({op:'match',w:960,h:540,faces:[f('p222222','p222222',0.45)]});
+ id.onReply({op:'match',w:960,h:540,faces:[f(null,'p222222',0.2,[0,0,1]),{...f(null,'p450031',0.1),box:[10,500,20,20]}]});
+ assert.ok(!fs.existsSync(path.join(root,'participants/p450031/face-templates.json')),'nothing is learned while testing photos only');
+ const v=id.testView();
+ assert.equal(v.running,true);assert.equal(v.frames,4);assert.equal(v.faces,5);assert.equal(v.facesOutsideAnyPerson,1);
+ const ed=v.people.find(p=>p.pid==='p450031');
+ assert.deepEqual([ed.seen,ed.correct,ed.wrong,ed.missed,ed.rate],[4,1,1,2,25]);
+ assert.equal(ed.takenFor[0].name,'Other Person #3');assert.equal(ed.medianNearMiss,0.33);assert.equal(ed.medianFacePx,30);
+ const r=id.testStop();assert.equal(r.running,false);assert.ok(fs.existsSync(path.join(root,r.file)));
+ assert.equal(JSON.parse(fs.readFileSync(path.join(root,r.file),'utf8')).people[0].rate,25);
+});

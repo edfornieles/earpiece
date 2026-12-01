@@ -93,6 +93,7 @@ class Identity {
     }
     if (m.op !== 'match') return;
     this.busy = false;
+    if (this.test) { this.test.frames++; this.test.faces += (m.faces || []).length; }
     this.assign(m.faces || [], m.w, m.h);
   }
   // Tie each face to the person track that contains it; name tracks; learn new views of named people.
@@ -104,6 +105,7 @@ class Identity {
       return { f, track: inside.sort((a, b) => Math.abs(a.box.x + a.box.w / 2 - cx) - Math.abs(b.box.x + b.box.w / 2 - cx))[0] || null };
     });
     for (const { f, track } of placed) {
+      this.testFace(f, track, h, now);
       if (!track) continue;
       if (f.pid) {
         const key = track.id + '>' + f.pid, prev = this.hits.get(key);
@@ -116,7 +118,7 @@ class Identity {
       // Learn: one face in a track that is named as a registered person (by the desk, or by a strong match).
       const who = this.tracking.bindings.get(track.id)?.person;
       const alone = placed.filter((x) => x.track?.id === track.id).length === 1;
-      if (who?.pid && alone && f.emb && this.enrolled.has(who.pid) && (who.by === 'desk' || (f.pid === who.pid && f.score >= LEARN_MIN_SCORE))) this.learn(who.pid, f.emb);
+      if (!this.test?.noLearn && who?.pid && alone && f.emb && this.enrolled.has(who.pid) && (who.by === 'desk' || (f.pid === who.pid && f.score >= LEARN_MIN_SCORE))) this.learn(who.pid, f.emb);
     }
   }
   learn(pid, emb) {
@@ -132,9 +134,61 @@ class Identity {
   name(trackId, pid) {
     const p = this.person(pid); if (!p) throw Error('Choose a registered person.');
     this.tracking.identify(trackId, { ...p, by: 'desk', at: Date.now() });
+    if (this.test) this.test.truth.set(trackId, pid);
+  }
+
+  // The face-matching test (/face-test.html). The desk names the people in the room (the truth); every face the
+  // camera reads inside a named person's box is then scored: recognised as them, taken for someone else, or missed.
+  // Only registered people who agreed to face matching are counted by name; other faces are only counted.
+  // Set aside the views learned in the room (kept as a dated copy, not deleted), so a test measures the photos alone.
+  clearLearned(pid) {
+    const f = this.templatesFile(pid); if (!fs.existsSync(f)) return 0;
+    const n = this.templates(pid).length;
+    fs.renameSync(f, f.replace(/\.json$/, `.set-aside-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
+    this.reenroll(pid); return n;
+  }
+  testStart({ noLearn = true, label = '' } = {}, now = Date.now()) {
+    const truth = new Map();
+    for (const [id, b] of this.tracking.bindings || []) if (b?.person?.by === 'desk' && b.person.pid) truth.set(id, b.person.pid);
+    this.test = { label: String(label).slice(0, 80), noLearn: !!noLearn, startedAt: now, frames: 0, faces: 0, noTrack: 0, unnamed: 0, unnamedMatched: {}, truth, people: {} };
+    return this.testView(now);
+  }
+  testFace(f, track, h, now) {
+    const t = this.test; if (!t) return;
+    if (!track) { t.noTrack++; return; }
+    const truth = t.truth.get(track.id);
+    if (!truth) { t.unnamed++; if (f.pid) t.unnamedMatched[f.pid] = (t.unnamedMatched[f.pid] || 0) + 1; return; }
+    const s = t.people[truth] ||= { seen: 0, correct: 0, wrong: 0, missed: 0, wrongAs: {}, scores: [], nearMiss: [], heights: [], firstSeen: now, firstCorrect: null };
+    s.seen++; s.heights.push(Math.round(f.box[3]));
+    if (f.best?.pid === truth) s.scores.push(f.best.score);
+    if (f.pid === truth) { s.correct++; s.firstCorrect ??= now; }
+    else if (f.pid) { s.wrong++; s.wrongAs[f.pid] = (s.wrongAs[f.pid] || 0) + 1; }
+    else { s.missed++; if (f.best?.pid === truth) s.nearMiss.push(f.best.score); }
+  }
+  testView(now = Date.now()) {
+    const t = this.test || this.lastTest; if (!t) return null;
+    const med = (a) => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+    const name = (pid) => { const p = this.person(pid); return p ? `${p.name} #${p.number}` : pid; };
+    return { running: t === this.test, label: t.label, noLearn: t.noLearn, startedAt: new Date(t.startedAt).toISOString(),
+      seconds: Math.round(((t.stoppedAt || now) - t.startedAt) / 1000), frames: t.frames, faces: t.faces, facesOutsideAnyPerson: t.noTrack,
+      facesInUnnamedPeople: t.unnamed, unnamedTakenFor: Object.entries(t.unnamedMatched).map(([pid, n]) => ({ name: name(pid), times: n })),
+      threshold: Number(process.env.FACE_THRESHOLD || 0.40),
+      people: Object.entries(t.people).map(([pid, s]) => ({ pid, name: name(pid), seen: s.seen, correct: s.correct, wrong: s.wrong, missed: s.missed,
+        rate: s.seen ? Math.round(100 * s.correct / s.seen) : null, takenFor: Object.entries(s.wrongAs).map(([p, n]) => ({ name: name(p), times: n })),
+        medianScore: med(s.scores), medianNearMiss: med(s.nearMiss), medianFacePx: med(s.heights), smallestFacePx: s.heights.length ? Math.min(...s.heights) : null,
+        secondsToFirstMatch: s.firstCorrect ? Math.round((s.firstCorrect - s.firstSeen) / 1000) : null })) };
+  }
+  testStop(now = Date.now()) {
+    const t = this.test; if (!t) return this.testView(now);
+    t.stoppedAt = now; this.lastTest = t; this.test = null;
+    const view = this.testView(now);
+    try { const dir = path.join(this.root, 'logs'); fs.mkdirSync(dir, { recursive: true });
+      view.file = `logs/face-test-${new Date(t.startedAt).toISOString().replace(/[:.]/g, '-')}.json`;
+      fs.writeFileSync(path.join(this.root, view.file), JSON.stringify(view, null, 2)); } catch (e) { view.error = e.message; }
+    return view;
   }
   status(now = Date.now()) {
-    const registered = this.registry.list.map((x) => ({ pid: x.pid, name: x.name, number: x.number, face: !!x.face, enrolled: this.enrolled.has(x.pid), views: x.face ? this.templates(x.pid).length + Number(this.enrolled.get(x.pid) || 0) : 0, problem: this.failed.get(x.pid) || null }));
+    const registered = this.registry.list.map((x) => ({ pid: x.pid, name: x.name, number: x.number, face: !!x.face, enrolled: this.enrolled.has(x.pid), views: x.face ? this.templates(x.pid).length + Number(this.enrolled.get(x.pid) || 0) : 0, photoViews: x.face ? Number(this.enrolled.get(x.pid) || 0) : 0, learnedViews: x.face ? this.templates(x.pid).length : 0, problem: this.failed.get(x.pid) || null }));
     return { ready: this.ready, running: !!this.proc, source: this.source || null, registered,
       recent: this.recent.filter((r) => now - r.at < 60000).map((r) => ({ name: r.name, number: r.number, score: r.score, track: r.track, secondsAgo: Math.round((now - r.at) / 1000) })) };
   }

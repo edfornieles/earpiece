@@ -46,7 +46,7 @@ This follows McAdams and Pals' three levels of personality: traits (how they ten
 
 How to ask:
 - Ask for episodes, not opinions: "the last time…", "tell me about a moment…". If they answer in general terms, ask for one specific time.
-- Ladder once or twice on the answers that matter: "Why does that matter to you?" Then move on.
+- Follow-ups are rare: at most two in the whole of Part 2, only where an answer is interesting and unfinished. A follow-up must be about what they actually said, in their words (e.g. "You said you went along with it to keep the peace: whose peace?"). Never use a stock follow-up, and never ask "Why does that matter to you?". Usually just acknowledge the answer in a few words and ask the next question.
 - In the quick-fire section, want their first answer, not a considered one; don't follow up there.
 
 Level 1: quick-fire (about 2 minutes). Say: "Quick answers, first thing that comes."
@@ -63,7 +63,7 @@ Level 2: what you're trying to do, and authority (about 3 minutes)
    - Someone who does what they're told, and follows the rules even when nobody is watching.
    - Someone who makes up their own mind, and hates being told what to do.
    - Someone who wants to be in charge, and to tell other people what to do.
-9. Tell me about the last time you did what you were told when you didn't want to. (Ladder: why did you go along with it?)
+9. Tell me about the last time you did what you were told when you didn't want to. (If they don't say why they went along with it, you may ask.)
 10. And the last time you refused. What did it cost you?
 11. In this piece a voice, sometimes a machine, will tell you what to do. How does that feel?
 

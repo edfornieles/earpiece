@@ -77,12 +77,13 @@ for line in sys.stdin:
             pids = [p for p, _ in rows]; mat = np.array([t for _, t in rows], dtype=np.float32) if rows else None
             out = []
             for f, feat in faces(img):
-                pid, score = None, 0.0
+                pid, score, best = None, 0.0, None
                 if mat is not None:
                     sims = mat @ feat; i = int(np.argmax(sims)); score = float(sims[i])
                     if score >= THRESHOLD: pid = pids[i]
+                    best = {'pid': pids[i], 'score': round(score, 3)}   # nearest registered person, even below the threshold (for the face-matching test)
                 # The embedding goes back only so the server can learn more views of a person already named in the room.
-                out.append({'box': [int(v) for v in f[:4]], 'pid': pid, 'score': round(score, 3) if pid else None, 'emb': [round(float(v), 4) for v in feat]})
+                out.append({'box': [int(v) for v in f[:4]], 'pid': pid, 'score': round(score, 3) if pid else None, 'best': best, 'emb': [round(float(v), 4) for v in feat]})
             reply({'op': 'match', 'id': m['id'], 'w': w, 'h': h, 'faces': out})
     except Exception as e:  # never crash the worker on one bad message
         reply({'op': 'error', 'error': str(e)[:200]})

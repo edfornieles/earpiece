@@ -1253,6 +1253,19 @@ const server = http.createServer(async (req, res) => {
       if(!frame){res.writeHead(404);return res.end('Analysed frame expired. Analyse again.');}
       res.writeHead(200,{'content-type':'image/jpeg','cache-control':'no-store'});return res.end(frame);
     }
+    if (p === '/api/face-test') {   // the face-matching test page (/face-test.html)
+      try {
+        if (req.method === 'POST') { const d = await readSetupBody(req);
+          if (d.op === 'start') { identity.testStart({ noLearn: d.noLearn !== false, label: d.label }); logWho('face_test_start', { ...whoLabel(who), noLearn: d.noLearn !== false }); }
+          else if (d.op === 'stop') { const r = identity.testStop(); logWho('face_test_stop', { ...whoLabel(who), file: r?.file }); }
+          else if (d.op === 'name') identity.name(d.trackId, d.pid);
+          else if (d.op === 'clearLearned') { if (!identity.person(d.pid)) throw Error('Choose a registered person.'); logWho('face_learned_set_aside', { ...whoLabel(who), pid: d.pid, views: identity.clearLearned(d.pid) }); }
+          else throw Error('Unknown action.'); }
+        const v = roomObserver.tracking.view();
+        return json(res, { test: identity.testView(), faces: identity.status(), tracking: { running: !!v.running, camera: v.cameraId || null,
+          tracks: (v.tracks || []).filter((t) => t.visible).map((t) => ({ id: t.id, name: t.binding?.person?.name || t.binding?.label || null, by: t.binding?.person?.by || null })) } });
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
     if(p==='/api/room') {
       try {
         if(req.method==='POST'){
@@ -1750,6 +1763,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/debrief') p = '/debrief.html';
   if (p === '/protocols') { res.writeHead(302, { location: '/programs' + (u.search || '') }); return res.end(); }   // Protocols folded into Scores
   if (p === '/signups') p = '/signups.html';
+  if (p === '/face-test') p = '/face-test.html';
   if (p === '/schedule') p = '/schedule.html';
   if (p === '/library') p = '/library.html';
   if (p === '/film') p = '/film.html';

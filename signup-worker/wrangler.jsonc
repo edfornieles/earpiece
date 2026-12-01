@@ -10,7 +10,8 @@
   "compatibility_date": "2026-11-01",
   "assets": { "directory": "./assets", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
   "routes": [{ "pattern": "mother.edfornieles.com/signup*", "zone_name": "edfornieles.com" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "mother-signup", "database_id": "REPLACE_WITH_D1_ID" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "mother-signup", "database_id": "0d46a172-dde1-489d-bed5-9add283e072b" }],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "mother-signup-files" }],
+  "workers_dev": false,
   "observability": { "enabled": true }
 }

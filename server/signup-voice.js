@@ -44,7 +44,7 @@ The "you" part follows McAdams and Pals' three levels of personality. Write a JS
 {
   "preferredName": string|null,
   "sketch": "two or three sentences: who this person is, as they came across",
-  "summary": "a paragraph of five to seven sentences for the team, drawing across all three levels: who this person is, what they want, how they relate to authority and being directed, and what might matter in a performance with them. Plain and specific; no flattery, no diagnosis; say where it is uncertain",
+  "summary": "a paragraph of five to seven sentences for the team, in plain words (never mention levels or the names of frameworks), drawing on everything they said: who this person is, what they want, how they relate to authority and being directed, and what might matter in a performance with them. Plain and specific; no flattery, no diagnosis; say where it is uncertain",
   "level1": {
     "planOrImprovise": "plan" | "improvise" | "both" | null,
     "strangers": "first to speak" | "last to speak" | "depends" | null,
@@ -95,6 +95,7 @@ class SignupVoice {
   }
   available() { return !!this.key(); }
   get talking() { return this.live.size; }
+  get summarising() { return this.busy || 0; }
   guide() {
     const own = path.join(this.root, 'signup-conversation.md'), draft = path.join(this.root, 'signup-conversation.example.md');
     return stripComments(fs.readFileSync(fs.existsSync(own) ? own : draft, 'utf8')).trim();
@@ -200,12 +201,14 @@ class SignupVoice {
     const entry = { at: c.started.toISOString(), seconds: Math.round((c.ended - c.started) / 1000), finished: c.finished, file: path.relative(this.root, file) };
     const before = s.conversation?.summary;
     this.signups.setConversation(s.id, entry);
+    this.busy = (this.busy || 0) + 1;
     try {
       const summary = await this.summarise(c.transcript, before);
       s.conversations.pop(); this.signups.setConversation(s.id, { ...entry, summary });
       this.log('signup_summary', { who: s.name, boundaries: summary?.boundaries?.length || 0, followUp: summary?.followUp?.length || 0 });
       try { this.onProfile(s); } catch (e) { this.log('signup_profile_failed', { who: s.name, error: e.message }); }
     } catch (e) { this.log('signup_summary_failed', { who: s.name, error: e.message }); }
+    finally { this.busy--; }
   }
   async summarise(transcript, before) {
     const text = transcript.map((x) => `${x.who === 'mother' ? 'Mother' : x.who === 'page' ? '[On their screen]' : 'Person'}: ${x.text}`).join('\n');
@@ -225,6 +228,13 @@ class SignupVoice {
       } catch (e) { last = e; await new Promise((res) => setTimeout(res, round ? 4000 : 800)); }
     }
     throw last;
+  }
+  // Every conversation this sign-up has had with Mother, with its transcript (newest first), for the team.
+  transcripts(s) {
+    return (s.conversations || []).slice().reverse().map((c) => {
+      let saved = null; try { saved = JSON.parse(fs.readFileSync(path.join(this.root, c.file), 'utf8')); } catch {}
+      return { at: c.at, seconds: c.seconds, finished: c.finished, transcript: (saved?.transcript || []).map((x) => ({ who: x.who, text: x.text, t: x.t })) };
+    });
   }
   // Summarise again (e.g. the first try failed): latest conversation of this sign-up.
   async resummarise(s) {

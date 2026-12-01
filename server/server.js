@@ -1080,12 +1080,12 @@ const server = http.createServer(async (req, res) => {
         return json(res, { ok: true, lending: cameraLending.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
-    if (p === '/api/signup-talking') return json(res, { talking: signupVoice.talking });   // sign-up conversations in progress right now
+    if (p === '/api/signup-talking') return json(res, { talking: signupVoice.talking, summarising: signupVoice.summarising, busy: signupVoice.talking + signupVoice.summarising });   // conversations in progress, and summaries still being written: wait for busy 0 before restarting
     if (p === '/api/participant-profile') {   // ?pid=… (or all people on phones now): the profile, the short text Mother uses, and the rules
       const one = (pid) => { const x = signupFor(pid); if (!x) return null; const sum = x.conversation?.summary || null;
         return { pid, name: x.name, phone: [...sessions.values()].find((s) => s.ws && s.pid === pid)?.id || null, profile: sum, forMother: profileText(sum), rules: rulesFor(sum, x.safety), markdown: sum ? profileMarkdown(x) : '' }; };
       const pid = u.searchParams.get('pid');
-      if (pid) { const r = one(pid); return r ? json(res, r) : json(res, { error: 'No sign-up for that participant.' }, 404); }
+      if (pid) { const r = one(pid); if (r && u.searchParams.get('transcripts')) r.conversations = signupVoice.transcripts(signupFor(pid)); return r ? json(res, r) : json(res, { error: 'No sign-up for that participant.' }, 404); }
       return json(res, { onPhones: [...sessions.values()].filter((s) => s.ws && s.pid && !s.waiting).map((s) => one(s.pid)).filter(Boolean) });
     }
     if (p === '/api/sequences') {   // GET: the saved sequences | POST {op:'save', sequence} | {op:'delete', id}

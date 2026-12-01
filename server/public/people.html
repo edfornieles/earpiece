@@ -48,6 +48,8 @@
   .dhead { display:flex; justify-content:space-between; align-items:baseline; gap:10px; border-bottom:2px solid currentColor; padding-bottom:8px; } .dhead b { font-size:26px; letter-spacing:-.04em; }
   .aisum h3 { margin:6px 0 4px; font-size:20px; letter-spacing:-.03em; } .sumtext { font-size:15px; line-height:1.5; margin:0 0 8px; }
   .carenote { background:#e2231a; color:#fff; padding:6px 10px; font-weight:700; font-size:13px; }
+  .talkbox summary { font-weight:700; cursor:pointer; } .conv { border-top:1px solid var(--line); padding:8px 0; max-height:60vh; overflow-y:auto; }
+  .tl { font-size:13px; line-height:1.45; margin:3px 0; } .tl b { display:inline-block; min-width:70px; font-size:11px; text-transform:uppercase; letter-spacing:.04em; } .tl.page { color:var(--dim); }
   .consentbox summary { font-weight:700; cursor:pointer; } .consenttext { font-size:13px; line-height:1.5; max-height:60vh; overflow-y:auto; } .consenttext h4 { margin:10px 0 4px; }
   .signupinfo { border-top:1px solid var(--line); margin:10px 0; padding-top:8px; display:flex; flex-direction:column; gap:3px; font-size:13px; }
 </style>
@@ -98,6 +100,7 @@ function render() {
       </div></div>
     <section class="aisum" data-load="profile"><span class="meta">Loading their profile…</span></section>
     ${signupHtml(x.signup, x.pid)}
+    <details class="talkbox"><summary>Conversation with Mother</summary><div data-load="talk"><span class="meta">Loading…</span></div></details>
     <details class="consentbox"><summary>Consent they signed</summary><div class="consenttext" data-load="consent"><span class="meta">Loading…</span></div></details>
     <div class="photoctl"><button class="phrep">Replace photo</button>${x.photo !== '/no-photo.svg' ? '<button class="phdel">Remove photo</button>' : ''}
       <span class="meta">${x.photoInfo?.replaced ? `Photo replaced by ${esc(x.photoInfo.by || '?')}, ${esc(when(x.photoInfo.at))}. The first one is kept with their consent.` : x.photoInfo?.removed ? 'Photo removed. The first one is kept with their consent.' : 'The photo they took when they registered; Mother recognises their face from it.'}</span>
@@ -144,9 +147,14 @@ function md(src) {
 async function fillPerson(o, x) {
   const prof = o.querySelector('[data-load=profile]'), cons = o.querySelector('[data-load=consent]');
   fetch(`/participants/${x.pid}/consent.md?k=${KEY}`).then((r) => r.ok ? r.text() : Promise.reject()).then((t) => { cons.innerHTML = md(t); }).catch(() => { cons.innerHTML = '<span class="meta">No signed consent on file.</span>'; });
-  const r = await api('participant-profile?pid=' + encodeURIComponent(x.pid)).catch(() => null);
+  const r = await api('participant-profile?transcripts=1&pid=' + encodeURIComponent(x.pid)).catch(() => null);
+  const talk = o.querySelector('[data-load=talk]'), convs = r?.conversations || [];
+  const dt = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  talk.innerHTML = convs.length ? convs.map((c, i) => `<div class="conv"><div class="meta">${esc(dt(c.at))} · ${Math.round((c.seconds || 0) / 60)} min${c.finished ? '' : ' · stopped before the end'}</div>
+      ${c.transcript.map((l) => `<div class="tl ${l.who}"><b>${l.who === 'mother' ? 'Mother' : l.who === 'page' ? 'On screen' : esc(x.name.split(' ')[0])}</b> ${esc(l.text)}</div>`).join('') || '<span class="meta">Nothing was said.</span>'}</div>`).join('')
+    : '<span class="meta">They have not talked with Mother yet.</span>';
   const t = r?.profile;
-  if (!t) { prof.innerHTML = '<span class="meta">No profile yet: they have not talked with Mother.</span>'; return; }
+  if (!t) { prof.innerHTML = convs.length ? '<span class="meta">They have talked with Mother; the summary is still being written. Reopen in a minute.</span>' : '<span class="meta">No profile yet: they have not talked with Mother.</span>'; return; }
   prof.innerHTML = `<h3>About ${esc(t.preferredName || x.name)}</h3><p class="sumtext">${esc(t.summary || t.sketch || '')}</p>
     ${t.care?.checkInMore ? `<p class="carenote">Check in with them more often${t.care.why ? ': ' + esc(t.care.why) : ''}.</p>` : ''}
     ${profileHtml(t, x.pid, true)}`;

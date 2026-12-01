@@ -72,7 +72,7 @@ class Signups {
   setConversation(id, c) {
     const s = this.get(id); if (!s) return null;
     (s.conversations ||= []).push({ at: c.at, seconds: c.seconds, finished: !!c.finished, file: c.file });
-    if (c.summary) s.conversation = { at: c.at, finished: !!c.finished, summary: c.summary };
+    s.conversation = { at: c.at, finished: !!c.finished, summary: c.summary || null };   // talked, even before the summary is written
     this.write(); return s;
   }
   // Safety from the sign-up conversation: the principles they ticked, and their limits checklist.

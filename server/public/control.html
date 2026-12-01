@@ -237,7 +237,7 @@
   <nav>
     <button id="startsession" title="Start recording: cameras, room mics, phones — with everything you've prepared">● Start session</button>
     <button id="endsession" title="Stop recording and save; go back to standby to prepare the next session">End session</button>
-    <span id="outside" class="outside" title="People using Mother from outside the studio"></span>
+    <span id="outside" class="outside" hidden></span><!-- who is outside: on the Team page -->
     <button id="peoplebtn" hidden title="Team: who can direct Mother from outside the studio">People</button>
     <button id="privacy" class="privacy" hidden title="Shut out everyone outside the studio except owners">Private</button>
     <span class="rec" id="recstate">REC</span>
@@ -678,7 +678,7 @@ function connect() {
   };
 }
 // Team: owners and the studio desk get a People button that opens the Team page.
-function paintPeople(a) { $('peoplebtn').hidden = !a.canManage; }
+function paintPeople(a) { $('peoplebtn').hidden = true; }   // who can direct from outside is managed on the Team page
 $('talkpage').href = '/talk' + (KEY ? '?k=' + KEY : '');
 $('peoplebtn').onclick = () => window.open('/team' + (KEY ? '?k=' + KEY : ''), 'earpiece_pages');
 // Privacy mode and who is here from outside the studio. The studio's own desk and owners can switch privacy.

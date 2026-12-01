@@ -62,6 +62,7 @@ button:disabled{opacity:.3;cursor:default}
 .cap small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px}
 .cap.you{color:var(--dim)}
 .done-big{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:10px 0 18px}
+.btn{display:block;text-align:center;font-weight:700;padding:16px;border:2px solid var(--ink);background:var(--ink);color:var(--paper);text-decoration:none;margin:22px 0}
 .link{font-size:14px;word-break:break-all;border:1px solid var(--hair);padding:10px;margin:8px 0}
 </style></head>
 <body><main>
@@ -151,6 +152,7 @@ button:disabled{opacity:.3;cursor:default}
 <section class="step" id="s-done" hidden>
   <div class="done-big" id="done-title">Thank you</div>
   <p id="done-text"></p>
+  <a id="done-book" class="btn" hidden>Choose your session</a>
   <div id="done-later" hidden><p class="dim">Keep this link to come back and talk with Mother:</p><div class="link" id="done-link"></div></div>
 </section>
 </main>
@@ -256,12 +258,13 @@ $('submit').onclick = async () => {
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
     history.replaceState(null, '', '/signup/?t=' + encodeURIComponent(token));
-    if (d.voice) show('s-talk'); else done(`You're signed up, ${d.name}. We'll email you the schedule so you can choose a time.`);
+    if (d.voice) show('s-talk'); else done(`You're signed up, ${d.name}. Now choose the session you would like to come to.`);
   } catch (err) { $('e-photos').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
 };
 function done(text, later) {
   $('done-text').textContent = text;
   $('done-later').hidden = !later; if (later) $('done-link').textContent = location.href;
+  if (token) { $('done-book').href = '/signup/book?t=' + encodeURIComponent(token); $('done-book').hidden = false; }
   show('s-done');
 }
 
@@ -318,7 +321,7 @@ async function startTalk() {
     const wait = Math.max(0, (endAt - ctx.currentTime) * 1000) + 300;   // let Mother finish her last words
     setTimeout(() => {
       try { mic.stream.getTracks().forEach((t) => t.stop()); ctx.close(); } catch {}
-      if (finished) done('Thank you for talking with Mother. We\'ll email you the schedule so you can choose a time.');
+      if (finished) done('Thank you for talking with Mother. Now choose the session you would like to come to.');
       else if ($('e-talk').textContent) backToStart('Try again');
       else backToStart('Talk again', 'The conversation stopped before the end. You can pick it up again.');
     }, wait);
@@ -332,7 +335,7 @@ function tick() {
 }
 $('talk-start').onclick = startTalk;
 $('talk-end').onclick = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'end' })); };
-$('talk-later').onclick = () => done('You\'re signed up. We\'ll email you the schedule. You can talk with Mother any time before the day.', true);
+$('talk-later').onclick = () => done('You\'re signed up. Choose your session now. You can talk with Mother any time before the day.', true);
 
 // ---------- start ----------
 fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {

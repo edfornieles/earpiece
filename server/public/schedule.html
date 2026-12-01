@@ -1,0 +1,111 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Schedule — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+  .sum { display:flex; flex-wrap:wrap; gap:34px; margin:0 0 6px; } .sum b { display:block; font-size:52px; line-height:.86; letter-spacing:-.065em; font-variant-numeric:tabular-nums; } .sum span { font-size:12px; }
+  .sc-grid { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:20px; align-items:start; }
+  @media (max-width:1100px) { .sc-grid { grid-template-columns:minmax(0,1fr); } }
+  .week { margin:0 0 22px; } .week h3 { font-size:12px; margin:0 0 6px; }
+  .day { display:grid; grid-template-columns:96px minmax(0,1fr); border-top:1px solid currentColor; }
+  .day:last-child { border-bottom:1px solid currentColor; }
+  .dlabel { padding:10px 10px 10px 0; } .dlabel b { display:block; font-size:40px; line-height:.85; letter-spacing:-.065em; } .dlabel span { font-size:12px; font-weight:700; } .dlabel small { display:block; font-size:11px; margin-top:4px; }
+  .day.opening .dlabel small { font-weight:700; }
+  .slots { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  @media (max-width:760px) { .slots { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .slot { border-left:1px solid var(--line, #d6d6d0); padding:9px 10px 10px; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:13px; }
+  .slot .t { font-weight:700; font-size:16px; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .slot .c { font-size:12px; font-variant-numeric:tabular-nums; }
+  .slot .who { font-size:12px; overflow-wrap:anywhere; min-height:1.2em; }
+  .slot.full .c { font-weight:700; } .slot.closed { opacity:.45; }
+  .slot .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; } .slot .acts button, .slot select { font-size:11px; padding:3px 6px; width:auto; margin:0; max-width:100%; }
+  .addslots { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; align-items:end; } .addslots label { margin:0 0 4px; font-size:12px; } .addslots input { margin:0; }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:12px 0 0; }
+  #waiting { list-style:none; padding:0; margin:10px 0 0; } #waiting li { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px; align-items:start; padding:8px 0; border-top:1px solid var(--line, #d6d6d0); font-size:14px; }
+  #waiting li input { width:auto; margin:3px 0 0; } #waiting li small { display:block; font-size:12px; } #waiting li select { font-size:12px; padding:4px 6px; margin:4px 0 0; width:100%; }
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Setup</div><h1>Schedule</h1><p>The sessions of the show. People book a session from the link at the end of their sign-up, or from the email you send them; you can also book people in here.</p></div></header>
+<main><div id="notice" class="notice" role="status"></div>
+<section class="panel"><div class="sum" id="sum"></div></section>
+<div class="sc-grid">
+  <section class="panel"><div id="days"><p class="hint">Loading…</p></div>
+    <details style="margin-top:18px"><summary>Add sessions</summary>
+      <div class="addslots" style="margin-top:10px">
+        <div><label for="s-date">Day</label><input id="s-date" type="date"></div>
+        <div><label for="s-start">From</label><input id="s-start" type="time" value="12:00"></div>
+        <div><label for="s-end">Until <span class="hint">(optional)</span></label><input id="s-end" type="time" value="18:00"></div>
+        <div><label for="s-min">Each session (min)</label><input id="s-min" type="number" min="5" max="600" value="90"></div>
+        <div><label for="s-places">Places</label><input id="s-places" type="number" min="1" max="200" value="4"></div>
+        <div><label for="s-note">Note <span class="hint">(optional)</span></label><input id="s-note" maxlength="200" placeholder="e.g. Opening day"></div>
+      </div>
+      <div class="tools"><button id="addslots" class="primary">Add</button><span class="hint">With “Until”, the day is filled with back-to-back sessions.</span></div>
+    </details>
+  </section>
+  <section class="panel">
+    <h2>Not booked yet</h2>
+    <p class="hint" id="wcount"></p>
+    <div class="tools"><button id="selall">Select all</button><button id="invite" class="primary" disabled>Email them the schedule</button></div>
+    <ul id="waiting"></ul>
+  </section>
+</div></main>
+<div id="toast" role="status"></div><script src="setup.js"></script><script>
+const { $, esc, api, toast } = Setup;
+let data = null, sel = new Set(), busy = false;
+const dayOf = (d) => new Date(d + 'T12:00:00Z');
+const fmt = (d, o) => dayOf(d).toLocaleDateString('en-GB', { timeZone: 'UTC', ...o });
+const endOf = (x) => { const m = +x.start.slice(0, 2) * 60 + +x.start.slice(3) + x.minutes; return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const weekOf = (d) => { const t = dayOf(d); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+
+function render() {
+  const open = data.slots.filter((x) => !x.closed), places = open.reduce((a, x) => a + x.places, 0), booked = data.slots.reduce((a, x) => a + x.taken, 0);
+  const days = [...new Set(data.slots.map((x) => x.date))];
+  $('sum').innerHTML = [[days.length, 'days'], [data.slots.length, 'sessions'], [places, 'places'], [booked, 'booked'], [Math.max(0, places - booked), 'free']].map(([n, l]) => `<div><b>${n}</b><span>${l}</span></div>`).join('');
+  const waiting = data.signups.filter((s) => !s.booking);
+  const weeks = [...new Set(days.map(weekOf))];
+  $('days').innerHTML = weeks.map((w) => `<div class="week"><h3>Week of ${esc(fmt(w, { day: 'numeric', month: 'long' }))}</h3>${days.filter((d) => weekOf(d) === w).map((d) => {
+    const slots = data.slots.filter((x) => x.date === d), note = slots.find((x) => x.note)?.note || '';
+    return `<div class="day ${/opening/i.test(note) ? 'opening' : ''}"><div class="dlabel"><b>${fmt(d, { day: 'numeric' })}</b><span>${esc(fmt(d, { weekday: 'short', month: 'short' }))}</span>${note ? `<small>${esc(note)}</small>` : ''}</div>
+      <div class="slots">${slots.map((x) => `<div class="slot ${x.closed ? 'closed' : ''} ${x.taken >= x.places ? 'full' : ''}" data-id="${x.id}">
+        <span class="t">${x.start}–${endOf(x)}</span><span class="c">${x.closed ? 'Closed · ' : ''}${x.taken} of ${x.places} booked</span>
+        <span class="who">${esc(x.people.map((p) => p.name).join(', '))}</span>
+        ${!x.closed && x.taken < x.places && waiting.length ? `<select class="bookin" aria-label="Book someone into ${esc(x.label)}"><option value="">Book someone in…</option>${waiting.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>` : ''}
+        <span class="acts"><button class="toggle" title="${x.closed ? 'Open it for booking' : 'Stop new bookings'}">${x.closed ? 'Open' : 'Close'}</button><button class="rm" title="Remove this session">Remove</button></span></div>`).join('')}</div></div>`;
+  }).join('')}</div>`).join('') || '<p class="hint">No sessions yet. Add them below.</p>';
+  $('wcount').textContent = waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'person has' : 'people have'} signed up without a session.` : 'Everyone who signed up has a session.';
+  $('waiting').innerHTML = waiting.map((s) => `<li data-id="${s.id}"><input type="checkbox" class="sel" ${sel.has(s.id) ? 'checked' : ''} aria-label="Select ${esc(s.name)}">
+    <div><b>${esc(s.name)}</b><small>${esc(s.email)}${s.invitedAt ? ' · schedule sent ' + new Date(s.invitedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</small>
+    <select class="book" aria-label="Book ${esc(s.name)} into a session"><option value="">Book into…</option>${data.slots.filter((x) => !x.closed && x.taken < x.places).map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('')}</select></div></li>`).join('');
+  for (const id of [...sel]) if (!waiting.some((s) => s.id === id)) sel.delete(id);
+  $('invite').disabled = !sel.size || !data.mail.configured;
+  $('invite').textContent = sel.size ? `Email the schedule to ${sel.size}` : 'Email them the schedule';
+  $('invite').title = data.mail.configured ? '' : 'Set up email on the Team page first';
+}
+async function act(body) {
+  busy = true;
+  try { const r = await api('signups', body); data = r; render(); if (r.message) toast(r.message); return r; }
+  catch (e) { toast(e.message); return null; } finally { busy = false; }
+}
+async function load() { if (busy) return; try { data = await api('signups'); render(); $('notice').textContent = ''; } catch (e) { $('notice').textContent = e.message; } }
+function book(id, slot) {
+  const s = data.signups.find((x) => x.id === id), x = data.slots.find((y) => y.id === slot); if (!s || !x) return;
+  const email = data.mail.configured && confirm(`Book ${s.name} into ${x.label}.\n\nEmail them a confirmation? (Cancel = book without emailing)`);
+  act({ op: 'book', id, slot, email });
+}
+$('days').addEventListener('change', (e) => { const el = e.target.closest('.slot'); if (e.target.matches('.bookin') && e.target.value) book(e.target.value, el.dataset.id); });
+$('days').addEventListener('click', (e) => {
+  const el = e.target.closest('.slot'); if (!el) return; const x = data.slots.find((y) => y.id === el.dataset.id);
+  if (e.target.matches('.toggle')) act({ op: 'editSlot', id: x.id, closed: !x.closed });
+  if (e.target.matches('.rm') && confirm(`Remove ${x.label}?${x.people.length ? `\n\n${x.people.map((p) => p.name).join(', ')} will no longer have a session (they are not emailed).` : ''}`)) act({ op: 'removeSlot', id: x.id });
+});
+$('waiting').addEventListener('change', (e) => {
+  const li = e.target.closest('li[data-id]'); if (!li) return;
+  if (e.target.matches('.sel')) { e.target.checked ? sel.add(li.dataset.id) : sel.delete(li.dataset.id); render(); }
+  if (e.target.matches('.book') && e.target.value) book(li.dataset.id, e.target.value);
+});
+$('selall').onclick = () => { data.signups.filter((s) => !s.booking).forEach((s) => sel.add(s.id)); render(); };
+$('invite').onclick = () => {
+  const people = data.signups.filter((s) => sel.has(s.id)), again = people.filter((s) => s.invitedAt).length;
+  if (!confirm(`Email the schedule to ${people.length} ${people.length === 1 ? 'person' : 'people'}?${again ? `\n\n${again} of them were sent it before and will get it again.` : ''}\n\nEach gets their own link to book.`)) return;
+  act({ op: 'invite', ids: [...sel] }).then((r) => { if (r) { sel.clear(); render(); } });
+};
+$('addslots').onclick = () => act({ op: 'addSlots', date: $('s-date').value, start: $('s-start').value, end: $('s-end').value, minutes: $('s-min').value, places: $('s-places').value, note: $('s-note').value });
+$('s-date').value = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+load(); setInterval(() => { if (!document.hidden && !document.activeElement?.matches?.('input, select, textarea')) load(); }, 8000);
+</script><script src="nav.js"></script></body></html>

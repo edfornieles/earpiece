@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Registrations — Mother</title>
+<title>Participants — Mother</title>
 <style>
   .portrait { display:flex; gap:12px; align-items:center; margin:10px 0; padding:8px; border:1px dashed var(--line, #333); border-radius:8px; font-size:12px; }
   .portrait img { width:84px; height:84px; object-fit:cover; border-radius:6px; }
@@ -39,11 +39,12 @@
   #zoom { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; align-items:center; justify-content:center; z-index:9; cursor:zoom-out; }
   #zoom img { max-width:92vw; max-height:92vh; border-radius:8px; }
   #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#222; border:1px solid var(--line); padding:8px 14px; border-radius:8px; display:none; z-index:10; }
+  .signupinfo { border-top:1px solid var(--line); margin:10px 0; padding-top:8px; display:flex; flex-direction:column; gap:3px; font-size:13px; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Registrations</h1>
+  <h1>Participants</h1>
   <input id="q" placeholder="Search name, email, number…" style="width:260px">
   <select id="show"><option value="all">Everyone</option><option value="waiting">Not in a session yet</option><option value="today">Registered today</option></select>
 </header>
@@ -98,13 +99,24 @@ function render() {
       </div>
       <input type="file" class="pfile" accept="image/*,.heic" hidden>
     </div>
+    ${signupHtml(x.signup)}
     <textarea class="o" placeholder="Notes">${esc(x.notes)}</textarea>
     <div class="sess">${x.sessions.length ? x.sessions.map((s) => `<div>In <a href="/files?k=${KEY}&s=${encodeURIComponent(s.session)}" target="_blank">${esc(title(s.session))}</a> <span class="meta">(${esc(s.how)})</span><span class="x" data-unlink="${esc(s.session)}" title="Remove from this session (only if they weren't on a phone in it)">remove</span></div>`).join('') : '<span class="meta">Not in a session yet</span>'}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary todesk" style="flex-basis:100%" title="Adds them to the people on the live desk: the next session if none is running, or this one">Add to the live desk</button><button class="open" style="flex:1">Connect to a session…</button><button class="delreg" style="color:#e88" title="Delete this registration (e.g. if they ask to be removed)">Delete…</button></div>
     <div class="link">
       <select class="ss"><option value="">Choose a session…</option>${sessions.map((s) => `<option value="${esc(s.name)}">${esc((s.title ? s.title + ' — ' : '') + new Date(s.start).toLocaleString())}${s.live ? ' (now)' : ''}</option>`).join('')}</select>
       <div class="visits"></div>
-    </div></div>`).join('') || '<div class="empty">No registrations yet. People register by scanning the code on the welcome screen.</div>';
+    </div></div>`).join('') || '<div class="empty">Nobody yet. People appear here when they sign up on the sign-up page.</div>';
+}
+// From the online sign-up: their session, and what they told Mother (boundaries are firm rules for Mother).
+function signupHtml(u) {
+  if (!u) return '';
+  const t = u.talk?.summary, row = (label, v) => v && (!Array.isArray(v) || v.length) ? `<div><span class="meta">${label}</span> ${esc(Array.isArray(v) ? v.join(' ') : v)}</div>` : '';
+  return `<div class="signupinfo">
+    ${row('Session', u.booking || 'not booked yet')}${row('Pronouns', u.pronouns)}${row('Phone', u.phone)}
+    ${u.talk ? row('Talked with Mother', (u.talk.finished ? 'yes' : 'stopped before the end') + ` · ${u.talks} conversation${u.talks === 1 ? '' : 's'}`) : row('Talked with Mother', 'not yet')}
+    ${t ? row('Follow up', t.followUp) + row('Boundaries', t.boundaries) + row('Access', t.access) + row('Call them', t.preferredName) + row('Sketch', t.sketch) : ''}
+  </div>`;
 }
 $('q').oninput = render; $('show').onchange = render;
 

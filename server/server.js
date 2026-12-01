@@ -145,7 +145,10 @@ if (adopted) {   // registrations added to "the next session" now belong to this
   for (const x of registry.list) for (const s of x.sessions) if (s.session === '_next') s.session = stamp;
   registry.save();
 }
-const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])) });
+const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])), signup: signupInfo(x.pid) });
+// For the Participants page: their sign-up (booked session, the conversation with Mother) if they signed up online.
+const signupInfo = (pid) => { const s = signupFor(pid); if (!s) return null; const x = s.booking && signups.slot(s.booking.slot);
+  return { id: s.id, phone: s.phone, pronouns: s.pronouns, booking: x ? slotWhen(x) : null, talk: s.conversation || null, talks: (s.conversations || []).length }; };
 const recentRegs = () => registry.list.filter((x) => Date.now() - Date.parse(x.registered) < 36 * 3600e3).map(regView);
 // Connect a registration to a session — live or finished — optionally to one phone visit in it.
 // The visit's earlier, unregistered record (e.g. the name typed on the phone) is folded into the registration.
@@ -404,7 +407,7 @@ const sequenceStore = new SequenceStore(path.join(__dirname, 'sequences.json'));
 const { Signups, EXPERIENCE, LEVELS, emails: signupEmails, when: slotWhen } = require('./signups');
 const signups = new Signups(path.join(__dirname, 'participants'));
 const signupBase = () => String(process.env.SIGNUP_URL || process.env.PUBLIC_URL || phoneBase || `http://localhost:${PORT}`).replace(/\/+$/, '');
-const bookLink = (s) => `${signupBase()}/book?t=${s.token}`;
+const bookLink = (s) => `${signupBase()}/signup/book?t=${s.token}`;
 const mailOn = () => !!(MAIL.user && MAIL.pass);
 const mailSignup = (s, mail, what) => mailOn() ? mailer.sendMail({ to: s.email, ...mail }, MAIL).then(() => true, (e) => { logWho('signup_mail_failed', { to: s.email, what, error: e.message }); return false; }) : Promise.resolve(false);
 const { SignupVoice, rulesFor } = require('./signup-voice');
@@ -421,11 +424,13 @@ const signupHits = new Map();
 const ipOf = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 // The full sign-up at /signup/ (everything it needs lives under /signup/, so one Cloudflare Access rule can open it
 // to the public): consent signed, face matching yes/no, photos; then the spoken conversation (signup-voice.js).
-const SIGNUP_FILES = { '/signup/worklets.js': 'worklets.js', '/signup/audio.js': 'audio.js' };
+const SIGNUP_FILES = { '/signup/worklets.js': 'worklets.js', '/signup/audio.js': 'audio.js', '/signup/stendig.css': 'stendig.css' };
 async function signupPage(req, res, u, p) {
   try {
     if (p === '/signup/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'signup.html')).pipe(res); }
     if (SIGNUP_FILES[p]) { res.writeHead(200, { 'content-type': p.endsWith('.css') ? 'text/css' : 'text/javascript', 'cache-control': 'no-cache' }); return fs.createReadStream(path.join(PUB, SIGNUP_FILES[p])).pipe(res); }
+    if (p === '/signup/book') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'book.html')).pipe(res); }
+    if (p === '/signup/api/booking') return signupApi(req, res, u, '/signup-api/booking');
     if (p === '/signup/api/info') { const c = registry.consent(); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available() }); }
     if (p === '/signup/api/me') {   // coming back with their link: who they are and whether they have talked with Mother
       const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid. Please sign up again.' }, 404);
@@ -1666,6 +1671,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/debrief') p = '/debrief.html';
   if (p === '/protocols') { res.writeHead(302, { location: '/programs' + (u.search || '') }); return res.end(); }   // Protocols folded into Scores
   if (p === '/signups') p = '/signups.html';
+  if (p === '/schedule') p = '/schedule.html';
   if (p === '/library') p = '/library.html';
   if (p === '/film') p = '/film.html';
   if (p === '/monitor') p = '/monitor.html';

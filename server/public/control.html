@@ -607,7 +607,7 @@ $('startsession').onclick = () => { if (confirm(`Start recording${$('stitle').va
 function applyMode() {
   const sb = !!info?.standby;
   document.body.classList.toggle('standby', sb);
-  $('recstate').textContent = sb ? 'STANDBY' : 'REC'; $('recstate').className = 'rec' + (sb ? ' standby' : '');
+  $('recstate').textContent = sb ? '' : 'REC'; $('recstate').className = 'rec' + (sb ? ' standby' : ''); $('recstate').hidden = sb;   // shown only while recording
   $('peoplehead').textContent = sb ? 'People for the next session' : 'People this session';
   $('stitle').placeholder = sb ? 'Name the next session…' : 'Name this session…';
   for (const b of document.querySelectorAll('.arr .add')) b.textContent = sb ? 'Add to next session' : 'Add';

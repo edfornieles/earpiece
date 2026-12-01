@@ -691,7 +691,7 @@ function paintAccess(a) {
     ws.send(JSON.stringify({ type: 'privacy', on: !a.privacy }));
   };
   const names = a.people.map((p) => p.name + (p.owner ? ' (owner)' : ''));
-  $('outside').innerHTML = a.privacy ? 'Nobody outside can get in' + (names.length ? ' · here: <b>' + names.map((n) => n.replace(/[&<>]/g, '')).join(', ') + '</b>' : '') : names.length ? 'Outside: <b>' + names.map((n) => n.replace(/[&<>]/g, '')).join(', ') + '</b>' : '';
+  $('outside').innerHTML = a.privacy ? '' : names.length ? 'Outside: <b>' + names.map((n) => n.replace(/[&<>]/g, '')).join(', ') + '</b>' : '';
 }
 
 async function loadInfo() {

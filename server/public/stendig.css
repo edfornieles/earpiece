@@ -83,7 +83,7 @@ body.live-desk .phone-row[aria-pressed=true] :is(small, .phone-index) { color: v
 body.live-desk .card .log { background: transparent; }
 body.live-desk .meter { background: var(--soft); }
 body.live-desk .cam { outline: 1px solid var(--soft); }
-body.live-desk .cam img { filter: grayscale(1) contrast(1.05); }
+body.live-desk .cam img { filter: none; }   /* video stays in colour */
 body.live-desk .connection-dot { background: var(--soft); }
 body.live-desk .phone-row.connected .connection-dot { background: var(--fg); }
 body.live-desk .phone-row.warning .connection-dot { background: var(--hot); }
@@ -155,3 +155,23 @@ body.live-desk #peoplebox h3 a { font-size: 13px; letter-spacing: 0; font-weight
 body.live-desk #privacy { background: transparent; color: var(--fg); border: 1px solid var(--line); font-weight: 700; padding: 8px 16px; }
 body.live-desk #privacy:hover:not(:disabled) { background: transparent; color: var(--fg); border-color: var(--hot); }
 body.live-desk #privacy.on, body.live-desk #privacy.on:hover { background: var(--hot); color: #fff; border-color: var(--hot); }
+
+/* ---------- live: typing, the AI's words and the video, all in view ----------
+   Left: talk pads, the typed line, then the phones with the selected phone's log (what Mother is saying), taller;
+   sounds, room speaker and camera control come after. Right: the cameras stay pinned at the top as the left side scrolls. */
+body.live-desk .console { display: flex; flex-direction: column; }
+body.live-desk .console-strip { display: contents; }
+body.live-desk .console .cs-head { order: 1; }
+body.live-desk .console #micmode { order: 2; margin-top: 10px; }
+body.live-desk .console #talkpad { order: 3; margin-top: 10px; }
+body.live-desk .console .speakrow { order: 4; margin-top: 10px; }
+body.live-desk .console .cs-subhead { order: 5; margin-top: 18px; }
+body.live-desk .console .desk-workspace { order: 6; }
+body.live-desk .console #soundpad { order: 7; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+body.live-desk .console #camstrip { order: 8; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+body.live-desk .console #cs-keys { order: 9; }
+body.live-desk #grid > .card .log { min-height: 300px; max-height: 52vh; overflow-y: auto; }
+@media (min-width: 1280px) {
+  body.live-desk #desk-room { align-self: stretch; }
+  body.live-desk #desk-room > #cams { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 10px 0; margin: 0 0 14px; }
+}

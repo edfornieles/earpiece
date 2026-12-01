@@ -145,7 +145,7 @@ if (adopted) {   // registrations added to "the next session" now belong to this
   for (const x of registry.list) for (const s of x.sessions) if (s.session === '_next') s.session = stamp;
   registry.save();
 }
-const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: `/participants/${x.pid}/photo.jpg`, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])) });
+const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])) });
 const recentRegs = () => registry.list.filter((x) => Date.now() - Date.parse(x.registered) < 36 * 3600e3).map(regView);
 // Connect a registration to a session — live or finished — optionally to one phone visit in it.
 // The visit's earlier, unregistered record (e.g. the name typed on the phone) is folded into the registration.
@@ -1286,6 +1286,29 @@ const server = http.createServer(async (req, res) => {
         try { identity.reenroll(pid); } catch {}
         logWho('portrait_added', { ...whoLabel(who), pid, name: x.name });
         return json(res, { ok: true, person: regView(x) });
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
+    // The registration photo: replace it (raw image body, ?pid=) or remove it (?pid=&remove=1). The first photo they
+    // took stays in their folder as photo-first.jpg; face recognition is redone from the new one.
+    if (p === '/api/registration-photo' && req.method === 'POST') {
+      const pid = u.searchParams.get('pid'), chunks = []; let size = 0;
+      for await (const c of req) { size += c.length; if (size > 40e6) return json(res, { error: 'Photos can be up to 40 MB.' }, 413); chunks.push(c); }
+      try {
+        const remove = u.searchParams.get('remove') === '1';
+        const x = remove ? registry.removePhoto(pid, whoLabel(who).who) : registry.setPhoto(pid, Buffer.concat(chunks), whoLabel(who).who);
+        try { identity.reenroll(pid); } catch {}
+        logWho(remove ? 'registration_photo_removed' : 'registration_photo_replaced', { ...whoLabel(who), pid, name: x.name });
+        return json(res, { ok: true, person: regView(x) });
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
+    // Add a registered person to the live desk's people: the next session in standby, this session while recording.
+    if (p === '/api/arrival-add' && req.method === 'POST') {
+      try {
+        const d = await readBody(req, 10e3);
+        const x = linkPerson(SESSION_DIR, String(d.pid || ''), -1, STANDBY ? 'added to the next session' : 'added in the control room');
+        if (d.phone) upsertPerson({ pid: x.pid, next: Number(d.phone) });
+        logWho('arrival_added', { ...whoLabel(who), pid: d.pid, name: x.name, from: 'registrations page' });
+        return json(res, { ok: true, standby: STANDBY, name: x.name });
       } catch (e) { return json(res, { error: e.message }, 400); }
     }
     if (p === '/api/portrait-edit' && req.method === 'POST') {   // {pid, crop:{x,y,size}} to nudge the crop, or {pid, remove:true}

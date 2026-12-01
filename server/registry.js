@@ -69,7 +69,7 @@ class Registry {
     for (const k of ['name', 'email', 'notes']) if (typeof d[k] === 'string') x[k] = d[k].slice(0, k === 'notes' ? 4000 : 200);
     this.save(); return x;
   }
-  // A better portrait added by the studio after registration (the registration photo is never replaced).
+  // A better portrait for the film, added by the studio after registration.
   // Keeps the original, writes a face-centred square crop as portrait.jpg; crop {x,y,size} nudges it.
   setPortrait(pid, bytes, by = '', crop = null) {
     const x = this.get(pid); if (!x) throw Error('No such person.');
@@ -88,6 +88,34 @@ class Registry {
     if (r.status !== 0) throw Error((r.stderr || '').trim().split('\n').pop() || 'Could not crop the portrait.');
     x.portrait = `participants/${pid}/portrait.jpg`;
     x.portraitInfo = { by, at: new Date().toISOString(), crop: JSON.parse(r.stdout.trim()) };
+    this.save(); return x;
+  }
+  // Replace the registration photo (e.g. the phone photographed the floor). The very first photo they took is kept
+  // as photo-first.jpg in their folder, as part of the consent record; face recognition is redone from the new one.
+  setPhoto(pid, bytes, by = '') {
+    const x = this.get(pid); if (!x) throw Error('No such person.');
+    if (!bytes || bytes.length < 2000 || bytes.length > 40e6) throw Error('That photo is empty or too large (up to 40 MB).');
+    const d = path.join(this.dir, pid), up = path.join(d, 'photo-upload'), out = path.join(d, 'photo-new.jpg');
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(up, bytes);
+    // any format the Mac can read (JPEG, PNG, HEIC…), as a JPEG no wider than 1600 px
+    const r = spawnSync('sips', ['-s', 'format', 'jpeg', '-Z', '1600', up, '--out', out], { encoding: 'utf8' });
+    fs.rmSync(up, { force: true });
+    if (r.status !== 0) { fs.rmSync(out, { force: true }); throw Error('That file is not a photo this computer can read.'); }
+    const cur = path.join(d, 'photo.jpg'), first = path.join(d, 'photo-first.jpg');
+    if (fs.existsSync(cur) && !fs.existsSync(first)) fs.renameSync(cur, first);
+    fs.renameSync(out, cur);
+    x.photo = `participants/${pid}/photo.jpg`;
+    x.photoInfo = { by, at: new Date().toISOString(), replaced: true };
+    this.save(); return x;
+  }
+  // Take the registration photo away (the first one they took is still kept as photo-first.jpg). Without a photo,
+  // Mother can't recognise their face, and the film uses their portrait, if any.
+  removePhoto(pid, by = '') {
+    const x = this.get(pid); if (!x) throw Error('No such person.');
+    const d = path.join(this.dir, pid), cur = path.join(d, 'photo.jpg'), first = path.join(d, 'photo-first.jpg');
+    if (fs.existsSync(cur)) { if (!fs.existsSync(first)) fs.renameSync(cur, first); else fs.rmSync(cur, { force: true }); }
+    x.photo = null; x.photoInfo = { by, at: new Date().toISOString(), removed: true };
     this.save(); return x;
   }
   removePortrait(pid) {
@@ -112,9 +140,10 @@ class Registry {
     const files = [];
     for (const [src, name] of [[x.photo, 'photo.jpg'], ...['left','right'].filter(a=>x.photos?.[a]).map(a=>[x.photos[a],PHOTO_FILES[a]]), ...(x.portrait ? [[x.portrait, 'portrait.jpg']] : []), [x.consent, 'consent (signed).md']]) {
       const to = path.join(sessionDir, rel, name);
-      try { if (!fs.existsSync(to) || name === 'portrait.jpg') fs.copyFileSync(path.join(this.root, src), to); files.push({ file: path.join(rel, name), name, size: fs.statSync(to).size, added: new Date().toISOString() }); } catch {}
+      if (!src) continue;   // no registration photo (removed)
+      try { if (!fs.existsSync(to) || name === 'portrait.jpg' || name === 'photo.jpg') fs.copyFileSync(path.join(this.root, src), to); files.push({ file: path.join(rel, name), name, size: fs.statSync(to).size, added: new Date().toISOString() }); } catch {}
     }
-    return { files, photo: path.join(rel, 'photo.jpg'), portrait: x.portrait ? path.join(rel, 'portrait.jpg') : null };
+    return { files, photo: x.photo ? path.join(rel, 'photo.jpg') : null, portrait: x.portrait ? path.join(rel, 'portrait.jpg') : null };
   }
 }
 

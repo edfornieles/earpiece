@@ -162,7 +162,7 @@
         ${phones.length ? phones.map((p) => row(p, d)).join('') : '<p class="srn-state">No phone is taking part yet: connect a phone and start its visit.</p>'}
         ${groupBoxes(d, phones)}
         ${idle.length || d.runs.length ? `<div class="srn-all">All phones: ${idle.length >= 1 ? `<button data-op="startall">▶ Start all (${idle.length} phone${idle.length > 1 ? 's' : ''} with a score set)</button>` : ''}${d.runs.length ? `<button data-op="hold" data-p="all">Hold all</button><button data-op="resume" data-p="all">Resume all</button><button data-op="stop" data-p="all">Stop all</button>` : ''}</div>` : ''}
-        ${L ? `<p class="srn-state" style="margin:0">Cameras that turn: ${esc(L.movable.join(', ') || 'none')}${L.loans.length ? ' — ' + esc(L.loans.map((l) => `${l.camera} following phone ${l.phone} (${l.reason === 'lost' ? 'looking for them' : 'close-up'}, ${l.secs} s${l.sees ? ', sees them' : ''})`).join('; ')) : ''}</p>` : ''}</div>`;
+        ${L ? `<p class="srn-state" style="margin:0">Cameras that turn: ${esc(L.movable.join(', ') || 'none')}${L.loans.length ? ' — ' + esc(L.loans.map((l) => `${l.camera} following ${l.phone === 'desk' ? (l.label || 'someone') + ' (from the desk)' : 'phone ' + l.phone + ' (' + (l.reason === 'lost' ? 'looking for them' : 'close-up')}${l.phone === 'desk' ? '' : ')'}, ${l.secs} s${l.sees ? ', sees them' : ''}`).join('; ')) : ''}</p>` : ''}</div>`;
     }
 
     const go = (body) => api(body).then(paint).catch((e) => toast(e.message));

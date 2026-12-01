@@ -1098,7 +1098,10 @@ const server = http.createServer(async (req, res) => {
             }
             return json(res,roomObserver.acceptObjectMove(d));
           }
-          else if(d.action==='trackingView')return json(res,roomObserver.tracking.view());
+          else if(d.action==='trackingView'){   // plus: which cameras the desk has following someone, and who can be followed (people in this session with a photo)
+            const followPeople=people.filter((x)=>x.registered&&registry.get(x.pid)?.photo).map((x)=>({pid:x.pid,name:x.name}));
+            return json(res,{...roomObserver.tracking.view(),deskFollow:cameraLending.deskStatus(),followPeople});
+          }
           else if(d.action==='objectFinder'){finder.enabled=!!d.on;if(!finder.enabled)finder.stop();return json(res,roomObserver.tracking.view());}
           else if(d.action==='roomCheck'){   // the desk's "Check now"
             if(!finder.ready)throw Error('The object finder is not set up on this computer.');
@@ -1114,6 +1117,15 @@ const server = http.createServer(async (req, res) => {
             else if(d.op==='goto')await cameraViews.goto(id,String(d.viewId||''));
             else if(d.op==='remove')await cameraViews.remove(id,String(d.viewId||''));
             else if(d.op==='follow')cameraViews.setFollow(id,{on:d.on,wanted:d.wanted});
+            else if(d.op==='faceFollow'){   // follow one person (pid, recognised from their registration photo) or the clearest face; on:false stops
+              if(d.on===false)cameraLending.deskStop(id);
+              else{
+                let ref=null,label='whoever is most visible';
+                if(d.pid){const r=registry.get(String(d.pid));if(!r?.photo)throw Error('That person has no registration photo to recognise them by.');
+                  ref=await faceVector(fs.readFileSync(path.join(__dirname,r.photo)));if(!ref)throw Error(`No face found in ${r.name}'s registration photo.`);label=r.name;}
+                cameraLending.deskFollow(id,{ref,label});
+              }
+            }
             else if(d.op==='autoSweep')cameraViews.setAutoSweep(id,d.on);
             else if(d.op==='sweep'){
               if(cameraViews.sweepViews(id).length<2)throw Error('Save and calibrate a second camera view first.');

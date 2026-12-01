@@ -121,7 +121,9 @@
   .cam-strip[hidden] { display:none; }
   .cam-strip img { width:100%; aspect-ratio:16/9; object-fit:contain; background:#000; border-radius:8px; cursor:zoom-in; display:block; }
   .cs-camctl { display:flex; flex-direction:column; gap:8px; min-width:0; }
-  .cs-views, .cs-aim { display:flex; flex-wrap:wrap; gap:6px; }
+  .cs-views, .cs-aim, .cs-cams { display:flex; flex-wrap:wrap; gap:6px; }
+  .cs-cams button.sel { background:var(--fg); color:var(--bg); }
+  .cs-followrow { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .cs-followrow select { width:auto; min-width:200px; }
   .cam-strip button { -webkit-user-select:none; user-select:none; touch-action:manipulation; }
   .cs-aim button[data-dir] { min-width:44px; font-size:16px; }
   .cs-view.here { border-color:var(--ok); color:var(--ok); }
@@ -287,13 +289,15 @@
           <img id="cs-cam" alt="Turning camera, live" title="Click to enlarge">
           <div class="cs-camctl">
             <div class="cs-camhead"><span class="cs-label">Camera</span><span id="cs-camstate" class="hint"></span></div>
+            <div class="cs-cams" id="cs-cams" role="group" aria-label="Which camera"></div>
             <div class="cs-views" id="cs-views"></div>
             <div class="cs-aim">
               <button data-dir="-1,0" title="Pan left (Shift+←)">◀</button><button data-dir="1,0" title="Pan right (Shift+→)">▶</button>
               <button data-dir="0,-1" title="Tilt up (Shift+↑)">▲</button><button data-dir="0,1" title="Tilt down (Shift+↓)">▼</button>
               <button id="cs-step" title="How far each nudge turns">Small steps</button>
-              <button id="cs-follow" class="cs-follow">Follow person</button>
+              <button id="cs-save" title="Save where this camera is pointing now as a named position">＋ Save position</button>
             </div>
+            <div class="cs-followrow"><span class="cs-label">Follow</span><select id="cs-who" aria-label="Who to follow"></select><button id="cs-follow" class="cs-follow">Follow</button></div>
           </div>
         </div>
         <audio id="previewAudio"></audio>

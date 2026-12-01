@@ -65,6 +65,19 @@ class CameraLending {
     this.h.changed();
   }
 
+  // The desk makes a camera follow one person (ref: their face vector) or the clearest face, until stopped.
+  // Any camera that can turn, not only the movable ones agents borrow; agents leave it alone meanwhile.
+  deskFollow(cam, { ref = null, label = 'whoever is most visible' } = {}) {
+    if (!this.h.cameras.find((c) => c.id === cam)) throw Error('No such camera.');
+    if (this.h.views.st(cam).available === false) throw Error('This camera cannot turn.');
+    if (this.loans.get(cam)) this.release(cam, 'the desk took the camera', false);
+    this.loans.set(cam, { cam, phone: 0, desk: true, label, reason: 'desk', ref, since: Date.now(), until: Infinity, seenAt: 0, sweep: 0 });
+    this.h.log('camera_desk_follow', { cam, label });
+    this.h.changed();
+  }
+  deskStop(cam) { const l = this.loans.get(cam); if (l?.desk) this.release(cam, 'stopped from the desk', false); }
+  deskStatus() { return Object.fromEntries([...this.loans.values()].filter((l) => l.desk).map((l) => [l.cam, { label: l.label, secs: Math.round((Date.now() - l.since) / 1000), sees: Date.now() - l.seenAt < 3000 }])); }
+
   async release(cam, why, goHome = true) {
     const l = this.loans.get(cam); if (!l) return;
     this.loans.delete(cam); this.rested.set(l.phone, Date.now() + REST_MS);
@@ -109,7 +122,7 @@ class CameraLending {
 
   status() {
     const name = (id) => this.h.cameras.find((c) => c.id === id)?.name || id;
-    return { movable: this.movable.map(name), loans: [...this.loans.values()].map((l) => ({ camera: name(l.cam), phone: l.phone, reason: l.reason, secs: Math.round((Date.now() - l.since) / 1000), sees: Date.now() - l.seenAt < 3000 })),
+    return { movable: this.movable.map(name), loans: [...this.loans.values()].map((l) => ({ camera: name(l.cam), phone: l.desk ? 'desk' : l.phone, label: l.label || '', reason: l.reason, secs: Math.round((Date.now() - l.since) / 1000), sees: Date.now() - l.seenAt < 3000 })),
       waiting: [...this.wants.entries()].map(([phone, w]) => ({ phone, reason: w.reason })) };
   }
 }

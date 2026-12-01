@@ -175,3 +175,7 @@ body.live-desk #grid > .card .log { min-height: 300px; max-height: 52vh; overflo
   body.live-desk #desk-room { align-self: stretch; }
   body.live-desk #desk-room > #cams { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 10px 0; margin: 0 0 14px; }
 }
+
+/* camera picker on the desk: the chosen camera is inverted */
+body.live-desk .cs-cams button.sel, body.live-desk .cs-cams button.sel:hover { background: var(--fg); color: var(--bg); }
+body.live-desk .cs-view.here { background: var(--fg); color: var(--bg); border-color: var(--fg); }

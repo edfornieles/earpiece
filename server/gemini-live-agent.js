@@ -15,9 +15,12 @@ async function pickModel(key, fetchFn = fetch) {
   if (process.env.GEMINI_LIVE_MODEL) return process.env.GEMINI_LIVE_MODEL;
   const r = await fetchFn(`https://${HOST}/v1beta/models?pageSize=1000&key=${encodeURIComponent(key)}`);
   if (!r.ok) throw new Error(`Gemini: could not list models (${r.status}). Check GEMINI_API_KEY.`);
-  const live = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('bidiGenerateContent'));
-  const score = m => (/native-audio/.test(m.name) ? 2 : 0) + (/preview|exp/.test(m.name) ? 0 : 1);
-  live.sort((a, b) => score(b) - score(a) || b.name.localeCompare(a.name));
+  // conversation models only (not transcribe / translate / robotics / extended thinking), newest version first, previews last
+  const live = ((await r.json()).models || []).filter(m => (m.supportedGenerationMethods || []).includes('bidiGenerateContent') &&
+    !/transcribe|translate|robotics|thinking/.test(m.name));
+  const version = m => parseFloat((m.name.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1]) || 0;
+  const stable = m => /preview|exp/.test(m.name) ? 0 : 1;
+  live.sort((a, b) => version(b) - version(a) || stable(b) - stable(a) || b.name.localeCompare(a.name));
   if (!live.length) throw new Error('Gemini: this key has no model that supports live audio.');
   return live[0].name.replace(/^models\//, '');
 }

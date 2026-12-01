@@ -54,13 +54,17 @@ test('a desk line said mid-reply waits for the reply to be muted and finish, the
   assert.match(sent.at(-1).clientContent.turns[0].parts[0].text, /Say exactly this, and nothing else: Please stop there\./);
 });
 
-test('the newest native-audio live model is picked when none is named', async () => {
+test('the newest conversation model is picked when none is named', async () => {
   const fetchFn = async () => ({ ok: true, json: async () => ({ models: [
     { name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] },
     { name: 'models/gemini-live-2.5-flash', supportedGenerationMethods: ['bidiGenerateContent'] },
     { name: 'models/gemini-2.5-flash-native-audio-latest', supportedGenerationMethods: ['bidiGenerateContent'] },
+    { name: 'models/gemini-3.1-flash-live-preview', supportedGenerationMethods: ['bidiGenerateContent'] },
+    { name: 'models/gemini-3.8-live', supportedGenerationMethods: ['bidiGenerateContent'] },
+    { name: 'models/gemini-3.8-live-extended-thinking', supportedGenerationMethods: ['bidiGenerateContent'] },
+    { name: 'models/gemini-3.9-transcribe-live', supportedGenerationMethods: ['bidiGenerateContent'] },
   ] }) });
   const saved = process.env.GEMINI_LIVE_MODEL; delete process.env.GEMINI_LIVE_MODEL;
-  try { assert.equal(await pickModel('k', fetchFn), 'gemini-2.5-flash-native-audio-latest'); }
+  try { assert.equal(await pickModel('k', fetchFn), 'gemini-3.8-live'); }
   finally { if (saved) process.env.GEMINI_LIVE_MODEL = saved; }
 });

@@ -11,7 +11,7 @@ const path = require('path');
 const { GeminiLiveAgent } = require('./gemini-live-agent');
 
 const MAX_MINUTES = 25, MAX_PER_DAY = 5, MAX_AT_ONCE = 3;
-const PARTS = ['safety', 'project', 'you'];
+const PARTS = ['project', 'you'];
 // The safety principles (Nordic larp mechanics, as in Cel). Mother explains each; it appears on their screen to tick.
 const PRINCIPLES = [
   { id: 'cut', title: 'Cut', text: 'Say "cut" out loud, or take the earpiece out, and everything stops for you straight away. No questions asked. If you hear someone else say "cut", stop what you are doing with them too.' },
@@ -35,8 +35,6 @@ const stripComments = (s) => s.replace(/<!--[\s\S]*?-->\s*/g, '');
 const FUNCTIONS = [
   { name: 'move_to_part', description: 'Call at the start of each part of the conversation.',
     parameters: { type: 'OBJECT', properties: { part: { type: 'STRING', enum: PARTS } }, required: ['part'] } },
-  { name: 'show_principle', description: 'Show one safety principle on their screen, with a tick box. Call it as you start explaining that principle, then wait to be told they ticked it.',
-    parameters: { type: 'OBJECT', properties: { id: { type: 'STRING', enum: PRINCIPLES.map((x) => x.id) } }, required: ['id'] } },
   { name: 'finish', description: 'Call once, after saying goodbye at the very end of the conversation.', parameters: { type: 'OBJECT', properties: {} } },
 ];
 
@@ -90,7 +88,7 @@ class SignupVoice {
     return `${this.guide()}\n\n# The person you are talking with\nName they signed up with: ${s.name}.` +
       (s.pronouns ? ` Pronouns: ${s.pronouns}.` : '') +
       (s.face != null ? ` Face matching: ${s.face ? 'they agreed to it' : 'they said no to it'}.` : '') +
-      (s.safety ? `\nSafety so far: ticked ${PRINCIPLES.filter((p) => s.safety.principles?.[p.id]).map((p) => p.title).join(', ') || 'nothing yet'}.` : '') +
+      `\nThe safety principles they read and ticked on the page: ${PRINCIPLES.filter((p) => s.safety?.principles?.[p.id]).map((p) => `${p.title} (${p.text})`).join(' ') || 'none yet'}` +
       (s.conversation?.summary ? `\nYou have spoken before. What they told you then: ${JSON.stringify(s.conversation.summary)}. Pick up where it left off rather than starting again.` : '') +
       `\n\n# The consent text they signed (for answering questions accurately)\n${stripComments(consent)}`;
   }
@@ -139,14 +137,13 @@ class SignupVoice {
         canSpeak: () => !done,
         call: (name, args) => {
           if (name === 'move_to_part' && PARTS.includes(args.part)) { parts.push({ part: args.part, t: t() }); send({ type: 'part', part: args.part }); return { ok: true }; }
-          if (name === 'show_principle') { const x = PRINCIPLES.find((y) => y.id === args.id); if (!x) return { error: 'unknown principle' }; send({ type: 'principle', ...x }); return { ok: true, shown: x.title, note: 'Explain it, ask them to tick it, and wait.' }; }
           if (name === 'finish') { finished = true; send({ type: 'finished' }); return { ok: true }; }
           return { error: 'unknown function' };
         },
         fallback: (message) => { this.log('signup_talk_error', { who: s.name, error: message }); send({ type: 'error', text: 'The connection to Mother dropped. Please try again.' }); end('error: ' + message); },
         log: (type, data) => { if (/error|reconnect|goaway/.test(type)) this.log('signup_' + type, { who: s.name, ...data }); },
       } });
-    agent.onReady = () => { send({ type: 'ready' }); agent.respond('start', '[They have just pressed Start and are listening. Begin part 1.]'); };
+    agent.onReady = () => { send({ type: 'ready' }); agent.respond('start', '[They have just read and ticked the safety principles, and pressed Start. They are listening. Begin.]'); };
     this.live.add(agent);
     this.log('signup_talk_start', { who: s.name });
     ws.on('message', (data, isBinary) => {

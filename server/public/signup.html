@@ -50,7 +50,7 @@ button:disabled{opacity:.3;cursor:default}
 .photo.has{padding:0;background:#000}.photo img{width:100%;height:100%;object-fit:contain;display:block}
 .hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 /* the conversation */
-.talk-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--ink);margin:18px 0}
+.talk-parts{display:grid;grid-template-columns:repeat(2,1fr);border:1px solid var(--ink);margin:18px 0}
 .talk-parts div{padding:10px 10px 12px;font-size:13px;font-weight:700}.talk-parts div+div{border-left:1px solid var(--ink)}
 .talk-parts b{display:block;font-size:34px;line-height:.85;letter-spacing:-.07em;margin-bottom:6px}
 .talk-parts .now{background:var(--ink);color:var(--paper)}.talk-parts .done{color:var(--faint)}
@@ -104,8 +104,8 @@ button:disabled{opacity:.3;cursor:default}
     <li><b class="n">2</b><span><b>Consent</b>Read what taking part involves, and sign.</span></li>
     <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice, then a front and two side photos.</span></li>
     <li><b class="n">4</b><span><b>When you're free</b>Choose the sessions you could come to. We'll email you to check one.</span></li>
-    <li><b class="n">5</b><span><b>Safety</b>Mother talks you through how we keep you safe, and you tick each part.</span></li>
-    <li id="li-talk"><b class="n">6</b><span><b>Talk with Mother</b>About the project, then about you. About fifteen minutes in all, spoken. Headphones and a quiet place are best.</span></li>
+    <li><b class="n">5</b><span><b>Safety</b>Read how we keep you safe, and tick each part.</span></li>
+    <li id="li-talk"><b class="n">6</b><span><b>Talk with Mother</b>A spoken conversation: the project, then about you. About ten minutes. Headphones and a quiet place are best.</span></li>
   </ol>
   <p class="dim">You need to be 18 or over.</p>
   <button data-go="s-about">Start</button>
@@ -176,8 +176,7 @@ button:disabled{opacity:.3;cursor:default}
 <section class="step" id="s-safety" hidden>
   <p class="ok-line" id="signed-line">You're signed up. We'll email you to check a session.</p>
   <h1>Safety</h1>
-  <p>Mother, the voice you will hear in the earpiece, will talk you through how we keep you safe. Tick each one when you are happy with it.</p>
-  <div id="safety-voice"></div>
+  <p>How we keep you safe. Read each one, and tick it when you are happy with it.</p>
   <div id="principles"></div>
   <p class="err" id="e-safety" role="alert"></p>
   <button id="safety-next" disabled>Next</button>
@@ -186,7 +185,7 @@ button:disabled{opacity:.3;cursor:default}
 
 <section class="step" id="s-talk" hidden>
   <h1>Talk with Mother</h1>
-  <p>Now Mother will tell you about the project, and then get to know you. Her questions are direct; you can pass on any of them.</p>
+  <p>Mother is the voice you will hear in the earpiece. She will answer any questions about safety, tell you about the project, and then get to know you. Her questions are direct; you can pass on any of them. About ten minutes.</p>
   <div id="talk-voice"></div>
   <div class="two"><button class="ghost" data-back>Back</button><button class="ghost" data-finish>Finish for now</button></div>
 </section>
@@ -197,7 +196,7 @@ button:disabled{opacity:.3;cursor:default}
     <button id="talk-start">Start talking with Mother</button>
   </div>
   <div id="talk-live" hidden>
-    <div class="talk-parts" id="talk-parts"><div data-part="safety"><b>1</b>Safety</div><div data-part="project"><b>2</b>The project</div><div data-part="you"><b>3</b>You</div></div>
+    <div class="talk-parts two-parts" id="talk-parts"><div data-part="project"><b>1</b>The project</div><div data-part="you"><b>2</b>You</div></div>
     <div class="state" id="state"><i></i><b id="state-text">Connecting…</b></div>
     <div class="captions" id="captions" aria-live="polite"></div>
     <button class="ghost" id="talk-end">End the conversation</button>
@@ -233,8 +232,7 @@ function show(id, how) {
   const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-safety': 5, 's-talk': 6 }[id];
   $('count').textContent = n ? `${n} of ${info?.voice === false ? 5 : 6}` : '';
   // the conversation panel goes with whichever page is showing (one conversation across Safety and Talk)
-  if (id === 's-safety') $('safety-voice').append($('live')); else if (id === 's-talk') $('talk-voice').append($('live'));
-  if (id === 's-safety') $('live').hidden = !info?.voice;
+  if (id === 's-talk') $('talk-voice').append($('live'));
   scrollTo(0, 0);
   if (!token && id !== 's-done') store.setItem('step', id);
 }
@@ -449,7 +447,7 @@ function caption(who, text) {
   while ($('captions').children.length > 6) $('captions').lastChild.remove();
 }
 function part(p) {
-  const i = ['safety', 'project', 'you'].indexOf(p);
+  const i = ['project', 'you'].indexOf(p);
   $('talk-parts').querySelectorAll('[data-part]').forEach((el, k) => el.className = k === i ? 'now' : k < i ? 'done' : '');
 }
 function backToStart(button, message) {
@@ -484,7 +482,6 @@ async function startTalk() {
     if (m.type === 'flush') { player.flush(); endAt = 0; }
     if (m.type === 'caption') caption(m.who, m.text);
     if (m.type === 'part') part(m.part);
-    if (m.type === 'principle') showPrinciple(m);
     if (m.type === 'finished') finished = true;
     if (m.type === 'error') $('e-talk').textContent = m.text;
   };

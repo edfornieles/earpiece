@@ -121,7 +121,7 @@ class GeminiLiveAgent {
     }
   }
   flushHeard() { const t = this.heardText.replace(/\s+/g, ' ').trim(); this.heardText = ''; if (t) this.h.heard(t); }
-  flushSaid() { const t = this.saidText.replace(/\s+/g, ' ').trim(); this.saidText = ''; if (t) this.h.said(t); }
+  flushSaid() { const t = this.saidText.replace(/<no speech>|\{pause\}/gi, '').replace(/\s+/g, ' ').trim(); this.saidText = ''; if (t) this.h.said(t); }   // Gemini sometimes transcribes silence as markup
 
   // Ask for a reply now (play started, or something happened). Uses the tracking note but no pictures.
   async respond(reason, note = '') {

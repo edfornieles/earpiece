@@ -473,6 +473,7 @@ function renderGrid(list) {
         <div class="row sliders"><label class="hint">Pitch <input type="range" class="pitch" min="-8" max="8" step="1"> <span class="pv"></span></label>
         <label class="hint">Speed <input type="range" class="speed" min="0.6" max="1.6" step="0.05"> <span class="sv"></span></label></div>
       </div>
+      <details class="profilebox" hidden><summary>Profile</summary><div class="pcare"></div><div class="ptext"></div><a class="plink" target="_blank">Full profile</a></details>
       <div class="log"></div>
       <button class="quiet cutnow" title="Stop everything for this person at once, as if they said cut">Cut: stop everything for them</button>
       <button class="quiet endp">End participant → ready for next</button>`;
@@ -499,6 +500,25 @@ function renderGrid(list) {
   }
 }
 
+// The sign-up profile of whoever is on this phone (McAdams & Pals levels), fetched once per person.
+const profiles = new Map();
+function paintProfile(p) {
+  const box = p.el?.querySelector('.profilebox'); if (!box) return;
+  const pid = !p.waiting && p.pid;
+  if (!pid) { box.hidden = true; return; }
+  const show = (r) => {
+    box.hidden = !r?.profile;
+    if (!r?.profile) return;
+    const t = r.profile;
+    box.querySelector('.pcare').textContent = [t.care?.checkInMore ? `Check in more often${t.care.why ? ': ' + t.care.why : ''}.` : '', (t.boundaries || []).join(' '), (t.access || []).length ? 'Access: ' + t.access.join('; ') + '.' : ''].filter(Boolean).join(' ');
+    box.querySelector('.ptext').textContent = r.forMother || 'They did not agree to Mother using what they said.';
+    box.querySelector('.plink').href = `/participants/${pid}/profile.md?k=${KEY}`;
+    if (t.care?.checkInMore) box.open = true;
+  };
+  if (profiles.has(pid)) return show(profiles.get(pid));
+  profiles.set(pid, null);
+  fetch(`/api/participant-profile?pid=${encodeURIComponent(pid)}&k=${KEY}`).then((r) => r.json()).then((r) => { profiles.set(pid, r.error ? null : r); show(profiles.get(pid)); }).catch(() => profiles.delete(pid));
+}
 // Safety words heard from a participant: cut stays up until cleared on the tile; break shows for half a minute.
 function safetyNotice(m) {
   const bar = document.getElementById('safetybar'), key = 'sb-' + m.id;
@@ -525,6 +545,7 @@ function paintState(p) {
   const cb = p.el.querySelector('.cutbar'); cb.hidden = !p.cut; p.el.classList.toggle('is-cut', !!p.cut);
   if (p.cut) cb.querySelector('.cutsaid').textContent = ` They said “${p.cut.said}” at ${new Date(p.cut.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Everything has stopped for them; nothing will speak to them until you clear it.`;
   p.el.querySelector('.cutnow').style.display = p.waiting || p.cut ? 'none' : '';
+  paintProfile(p);
   paintNext(p);
   const b = p.el.querySelector('.aimode');
   const scripted=programView && Object.values(programView.assignments || {}).includes(p.id);

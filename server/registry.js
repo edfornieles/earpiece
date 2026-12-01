@@ -138,10 +138,11 @@ class Registry {
     const rel = path.join('documents', `${safeName(x.name || 'person').replace(/ /g, '_')}_${pid}`);
     fs.mkdirSync(path.join(sessionDir, rel), { recursive: true });
     const files = [];
-    for (const [src, name] of [[x.photo, 'photo.jpg'], ...['left','right'].filter(a=>x.photos?.[a]).map(a=>[x.photos[a],PHOTO_FILES[a]]), ...(x.portrait ? [[x.portrait, 'portrait.jpg']] : []), [x.consent, 'consent (signed).md']]) {
+    const profile = `participants/${pid}/profile.md`, hasProfile = fs.existsSync(path.join(this.root, profile));   // from the sign-up conversation (signup-voice.js)
+    for (const [src, name] of [[x.photo, 'photo.jpg'], ...['left','right'].filter(a=>x.photos?.[a]).map(a=>[x.photos[a],PHOTO_FILES[a]]), ...(x.portrait ? [[x.portrait, 'portrait.jpg']] : []), [x.consent, 'consent (signed).md'], ...(hasProfile ? [[profile, 'profile.md']] : [])]) {
       const to = path.join(sessionDir, rel, name);
       if (!src) continue;   // no registration photo (removed)
-      try { if (!fs.existsSync(to) || name === 'portrait.jpg' || name === 'photo.jpg') fs.copyFileSync(path.join(this.root, src), to); files.push({ file: path.join(rel, name), name, size: fs.statSync(to).size, added: new Date().toISOString() }); } catch {}
+      try { if (!fs.existsSync(to) || name === 'portrait.jpg' || name === 'photo.jpg' || name === 'profile.md') fs.copyFileSync(path.join(this.root, src), to); files.push({ file: path.join(rel, name), name, size: fs.statSync(to).size, added: new Date().toISOString() }); } catch {}
     }
     return { files, photo: x.photo ? path.join(rel, 'photo.jpg') : null, portrait: x.portrait ? path.join(rel, 'portrait.jpg') : null };
   }

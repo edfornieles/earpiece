@@ -412,7 +412,7 @@ const signupBase = () => String(process.env.SIGNUP_URL || process.env.PUBLIC_URL
 const bookLink = (s) => `${signupBase()}/signup/book?t=${s.token}`;
 const mailOn = () => !!(MAIL.user && MAIL.pass);
 const mailSignup = (s, mail, what) => mailOn() ? mailer.sendMail({ to: s.email, ...mail }, MAIL).then(() => true, (e) => { logWho('signup_mail_failed', { to: s.email, what, error: e.message }); return false; }) : Promise.resolve(false);
-const { SignupVoice, rulesFor, PRINCIPLES, LIMITS } = require('./signup-voice');
+const { SignupVoice, rulesFor, profileText, PRINCIPLES, LIMITS } = require('./signup-voice');
 // What people asked for in their sign-up conversation (boundaries, access needs, the name to use): firm rules for
 // Mother whenever they are on a phone. rulesInPlay() covers everyone on a phone right now.
 const signupFor = (pid) => pid ? signups.list().find((x) => x.pid === pid) || null : null;
@@ -422,10 +422,31 @@ function rulesInPlay() {
   const br = breaksInPlay();
   return (lines.length ? `\n\nWhat participants asked for when they signed up. These are firm rules; never break them:\n${lines.join('\n')}` : '') + (br ? `\n\nRIGHT NOW: ${br}` : '');
 }
-const signupVoice = new SignupVoice({ root: __dirname, signups, registry, log: (type, data) => logWho(type, data) });
+const signupVoice = new SignupVoice({ root: __dirname, signups, registry, log: (type, data) => logWho(type, data), onProfile: (x) => writeProfile(x) });
+// The profile from the sign-up conversation, kept with the participant (participants/<pid>/profile.md and .json), so it
+// is copied into every session they are in, and readable by the team and by other agents (/api/participant-profile).
+function profileMarkdown(x) {
+  const t = x.conversation?.summary || {}, l1 = t.level1 || {}, l2 = t.level2 || {}, l3 = t.level3 || {}, pt = l2.portraits || {}, th = l3.themes || {};
+  const row = (k, v) => v == null || v === '' || (Array.isArray(v) && !v.length) ? '' : `- **${k}:** ${Array.isArray(v) ? v.join('; ') : v}\n`;
+  const rate = (n) => n == null ? null : ['not at all', 'a little', 'somewhat', 'a lot', 'very much'][Math.max(1, Math.min(5, n)) - 1] + ' like them';
+  return `# ${x.name}: profile from the sign-up conversation\n\n${t.sketch || ''}\n\n` +
+    `Conversation: ${x.conversation?.at || '?'}${x.conversation?.finished ? '' : ' (stopped before the end)'}. May Mother use what they said in a performance: **${t.useInPerformance || 'not asked'}**.\n\n` +
+    `## Care and safety\n${row('Check in more often', t.care?.checkInMore ? (t.care.why || 'yes') : null)}${row('Boundaries', t.boundaries)}${row('Access', t.access)}${row('Follow up', t.followUp)}${row('Go ahead', t.goAhead)}${row('Call them', t.preferredName)}\n` +
+    `## Level 1: traits\n${row('Plan or improvise', l1.planOrImprovise)}${row('With strangers', l1.strangers)}${row('Watch or be watched', l1.watchOrWatched)}${row('Lead or follow', l1.leadOrFollow)}${row('When told what to do, first feeling', l1.toldWhatToDo)}${row('People who know them would say', l1.othersSay)}${row('Reading', l1.traits)}\n` +
+    `## Level 2: goals, values, authority\n${row('Trying to', l2.strivings)}${row('Doing as told', rate(pt.conformity))}${row('Making up their own mind', rate(pt.selfDirection))}${row('Being in charge', rate(pt.power))}${row('Why', pt.why)}${row('Obeyed against their will', l2.obeyed)}${row('Refused', l2.refused)}${row('Pushback (reactance)', l2.reactance)}${row('Authority', l2.authority)}${row('A machine telling them', l2.machine)}\n` +
+    `## Level 3: their story\n${row('Self-defining memory', l3.selfDefiningMemory)}${row('Hopes to become', l3.hopedSelf)}${row('Fears becoming', l3.fearedSelf)}${row('On their mind lately', l3.currentConcern)}${row('What Mother should have asked', l3.shouldHaveAsked)}${row('Themes', [th.agency && 'agency ' + th.agency, th.communion && 'communion ' + th.communion, th.redemption && 'redemption', th.contamination && 'contamination'].filter(Boolean).join(', '))}\n` +
+    `## The project\n${row('Their questions', t.projectQuestions)}${row('Understood', [t.understanding, t.understandingNotes].filter(Boolean).join(': '))}${row('Material Mother may use', t.material)}`;
+}
+function writeProfile(x) {
+  if (!x?.pid || !x.conversation?.summary) return;
+  const d = path.join(__dirname, 'participants', x.pid); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'profile.md'), profileMarkdown(x));
+  fs.writeFileSync(path.join(d, 'profile.json'), JSON.stringify({ name: x.name, pid: x.pid, at: x.conversation.at, finished: x.conversation.finished, profile: x.conversation.summary }, null, 2));
+}
 const { SignupExplain } = require('./signup-explain');
 const signupExplain = new SignupExplain({ root: __dirname, log: (type, data) => logWho(type, data) });
-setTimeout(() => signupExplain.prepare(), 20000);   // make the spoken safety explanations ahead of time (kept once made)
+setTimeout(() => signupExplain.prepare(), 20000);
+setTimeout(() => { for (const x of signups.list()) try { writeProfile(x); } catch {} }, 5000);   // profiles for conversations held before this existed   // make the spoken safety explanations ahead of time (kept once made)
 const signupHits = new Map();
 const ipOf = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
 // The full sign-up at /signup/ (everything it needs lives under /signup/, so one Cloudflare Access rule can open it
@@ -982,7 +1003,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p.startsWith('/participants/')) {   // registration photos and signed consent: control room only
     const [, , pid, f] = p.split('/');
-    const file = registry.get(pid) && ['photo.jpg', 'photo-left.jpg', 'photo-right.jpg', 'portrait.jpg', 'portrait-original.jpg', 'consent.md'].includes(f) && path.join(registry.dir, pid, f);
+    const file = registry.get(pid) && ['photo.jpg', 'photo-left.jpg', 'photo-right.jpg', 'portrait.jpg', 'portrait-original.jpg', 'consent.md', 'profile.md', 'profile.json'].includes(f) && path.join(registry.dir, pid, f);
     if (!ctl || !file || !fs.existsSync(file)) { res.writeHead(ctl ? 404 : 403); return res.end(); }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': 'no-store' }); return fs.createReadStream(file).pipe(res);
   }
@@ -1057,6 +1078,13 @@ const server = http.createServer(async (req, res) => {
         logWho('camera_lending', { ...whoLabel(who), movable: ids });
         return json(res, { ok: true, lending: cameraLending.status() });
       } catch (e) { return json(res, { error: e.message }, 400); }
+    }
+    if (p === '/api/participant-profile') {   // ?pid=… (or all people on phones now): the profile, the short text Mother uses, and the rules
+      const one = (pid) => { const x = signupFor(pid); if (!x) return null; const sum = x.conversation?.summary || null;
+        return { pid, name: x.name, phone: [...sessions.values()].find((s) => s.ws && s.pid === pid)?.id || null, profile: sum, forMother: profileText(sum), rules: rulesFor(sum, x.safety), markdown: sum ? profileMarkdown(x) : '' }; };
+      const pid = u.searchParams.get('pid');
+      if (pid) { const r = one(pid); return r ? json(res, r) : json(res, { error: 'No sign-up for that participant.' }, 404); }
+      return json(res, { onPhones: [...sessions.values()].filter((s) => s.ws && s.pid && !s.waiting).map((s) => one(s.pid)).filter(Boolean) });
     }
     if (p === '/api/sequences') {   // GET: the saved sequences | POST {op:'save', sequence} | {op:'delete', id}
       if (req.method !== 'POST') return json(res, { sequences: sequenceStore.list(), player: sequencePlayer.status() });

@@ -16,9 +16,9 @@ const PARTS = ['project', 'you'];
 const PRINCIPLES = [
   { id: 'cut', title: 'Cut', text: 'Say "cut" out loud, or take the earpiece out, and everything stops for you straight away. No questions asked. If you hear someone else say "cut", stop what you are doing with them too.' },
   { id: 'break', title: 'Break', text: 'Say "break" and things carry on, but gentler, or Mother moves on to something else. If you hear someone else say "break", ease off with them.' },
-  { id: 'ok', title: 'OK', text: 'Make the OK sign with your hand (thumb and finger in a circle) to show others, without words, that what is happening is fine with you. If someone makes it to you, make it back if you are okay.' },
+  { id: 'ok', title: 'OK', text: 'Make the OK sign with your hand (thumb and finger in a circle) to show others, without words, that what is happening is fine with you.' },
   { id: 'debrief', title: 'Debrief', text: 'Afterwards you talk with the team about how it was. Things can land later too, so you can get in touch any time.' },
-  { id: 'responsible', title: 'Looking after yourself', text: "You know yourself better than anyone. We will do our best to look after you, but only you can feel how something is for you from the inside. If anything doesn't feel right, we would really like you to tell us. Saying so is always welcome, and never a problem." },
+  { id: 'responsible', title: 'You are responsible for yourself', text: "You know yourself better than anyone. We will do our best to look after you, but only you can feel how something is for you from the inside. If anything doesn't feel right, we would really like you to tell us. Saying so is always welcome, and never a problem." },
 ];
 // What can happen in the performance (from the scores), for their limits: yes / ask me first / no.
 const LIMITS = [
@@ -40,41 +40,55 @@ const FUNCTIONS = [
 
 const SUMMARY_PROMPT = `You are given the transcript of a sign-up conversation between Mother (the voice of an artwork) and a person who will take part in it.
 Mother is a performance in which a voice in an earpiece directs people around a gallery: sometimes alone, sometimes with others (leading or following, being watched, being described, keeping secrets, crawling, being fed, being blindfolded).
-Write a JSON object for the studio team, using only what the person actually said. Use null (or an empty list) for anything not covered. Keep each value short, in the person's own terms.
+The "you" part follows McAdams and Pals' three levels of personality. Write a JSON profile for the studio team, using only what the person actually said. Use null (or an empty list) for anything not covered. Keep values short, in their own terms where possible.
 {
   "preferredName": string|null,
   "sketch": "two or three sentences: who this person is, as they came across",
-  "days": "what they spend their days doing" | null,
-  "wants": "what they want that they haven't got" | null,
-  "hopesForPiece": string|null,
-  "authority": "their relationship to authority, in a sentence" | null,
-  "obeyed": "the time they did as they were told against their will" | null,
-  "refused": "the time they refused, and what it cost" | null,
-  "ordersOrFollow": "give orders or follow them" | null,
-  "machine": "how they feel about being told what to do by a machine" | null,
-  "future": "their picture of the world in twenty years, and their place in it" | null,
-  "hopedSelf": string|null,
-  "fearedSelf": string|null,
-  "problems": "the biggest problem in their life now; what keeps them up" | null,
-  "peopleGetWrong": string|null,
-  "neverSeen": "what they would never let anyone see them do" | null,
-  "beingWatched": string|null,
-  "pushOn": "what they would like to be pushed on" | null,
-  "material": ["short facts or images from what they said that Mother could draw on in a performance (only if they agreed Mother may use what they said)"],
+  "level1": {
+    "planOrImprovise": "plan" | "improvise" | "both" | null,
+    "strangers": "first to speak" | "last to speak" | "depends" | null,
+    "watchOrWatched": "watch" | "be watched" | "both" | null,
+    "leadOrFollow": "lead" | "follow" | "both" | null,
+    "toldWhatToDo": "how they finished: when someone tells me what to do, my first feeling is…" | null,
+    "othersSay": "how they finished: people who know me well would say I'm…" | null,
+    "traits": "one sentence reading their Big Five tendencies from all of the above (outgoing or reserved, open, conscientious, agreeable, calm or anxious); say how sure you are"
+  },
+  "level2": {
+    "strivings": ["what they are trying to do right now"],
+    "portraits": { "conformity": 1-5|null, "selfDirection": 1-5|null, "power": 1-5|null, "why": "short reasons they gave" },
+    "obeyed": "the time they did as they were told against their will, and why they went along" | null,
+    "refused": "the time they refused, and what it cost" | null,
+    "reactance": "high" | "medium" | "low" | null,
+    "authority": "one sentence: their relationship to authority and instructions",
+    "machine": "how they feel about being told what to do by a machine" | null
+  },
+  "level3": {
+    "selfDefiningMemory": string|null,
+    "hopedSelf": string|null,
+    "fearedSelf": string|null,
+    "currentConcern": string|null,
+    "shouldHaveAsked": string|null,
+    "themes": { "agency": "high"|"some"|"low"|null, "communion": "high"|"some"|"low"|null, "redemption": true|false|null, "contamination": true|false|null }
+  },
+  "care": { "checkInMore": true|false, "why": "e.g. very compliant or low reactance (may not say cut), distress, doubts" | null },
+  "useInPerformance": "yes" | "no" | null,
+  "material": ["short facts or images Mother could draw on in a performance (only if useInPerformance is yes; otherwise empty)"],
   "projectQuestions": [string],
   "understanding": "clear" | "partly" | "unclear" | null,
   "understandingNotes": string|null,
-  "boundaries": ["each one a clear, complete rule for Mother, e.g. \"Do not ask them to touch strangers.\" Include anything said about their limits. Fill obvious gaps from context; never invent one"],
+  "boundaries": ["each one a clear, complete rule for Mother, e.g. \\"Do not ask them to touch strangers.\\" Fill obvious gaps from context; never invent one"],
   "access": ["body, hearing, sight, mobility or health needs; food allergies"],
   "goAhead": "yes" | "no" | "unsure" | null,
   "followUp": ["anything the studio must act on: unanswered questions, distress, doubts about taking part, a safety principle they did not understand"],
   "complete": true|false
 }
-If the conversation did not reach the end (safety, project and you covered, and a final yes), set complete to false and add a follow-up saying which parts were not covered.`;
+Portrait ratings: 1 not at all like them, 2 a little, 3 somewhat, 4 a lot, 5 very much. Reactance: how strongly they push back when told what to do. Agency: are they the one acting in their stories; communion: are their stories about connection with others; redemption: bad turning to good; contamination: good turning bad.
+Set care.checkInMore to true if they seem very compliant (high conformity, low reactance), distressed, or unsure about taking part.
+If the conversation did not reach the end, set complete to false and add a follow-up saying which parts were not covered.`;
 
 class SignupVoice {
-  constructor({ root, signups, registry, key = () => process.env.GEMINI_API_KEY, log = () => {}, Agent = GeminiLiveAgent, fetchFn = fetch }) {
-    Object.assign(this, { root, signups, registry, key, log, Agent, fetchFn });
+  constructor({ root, signups, registry, key = () => process.env.GEMINI_API_KEY, log = () => {}, Agent = GeminiLiveAgent, fetchFn = fetch, onProfile = () => {} }) {
+    Object.assign(this, { root, signups, registry, key, log, Agent, fetchFn, onProfile });
     this.dir = path.join(root, 'participants', 'signups');
     this.live = new Set();
   }
@@ -185,6 +199,7 @@ class SignupVoice {
       const summary = await this.summarise(c.transcript, before);
       s.conversations.pop(); this.signups.setConversation(s.id, { ...entry, summary });
       this.log('signup_summary', { who: s.name, boundaries: summary?.boundaries?.length || 0, followUp: summary?.followUp?.length || 0 });
+      try { this.onProfile(s); } catch (e) { this.log('signup_profile_failed', { who: s.name, error: e.message }); }
     } catch (e) { this.log('signup_summary_failed', { who: s.name, error: e.message }); }
   }
   async summarise(transcript, before) {
@@ -213,8 +228,33 @@ class SignupVoice {
     const summary = await this.summarise(saved.transcript);
     s.conversations.pop();
     this.signups.setConversation(s.id, { ...c, summary });
+    try { this.onProfile(s); } catch {}
     return summary;
   }
+}
+
+// The profile as short text (for Mother's and the scores' instructions, the desk, and other agents). Only what they
+// agreed may be used: without "useInPerformance: yes" it gives the care notes and nothing personal.
+const rate = (n) => (n == null ? null : ['not at all', 'a little', 'somewhat', 'a lot', 'very much'][Math.max(1, Math.min(5, n)) - 1]);
+function profileText(sum, { personal = sum?.useInPerformance === 'yes' } = {}) {
+  if (!sum) return '';
+  const l1 = sum.level1 || {}, l2 = sum.level2 || {}, l3 = sum.level3 || {}, pt = l2.portraits || {};
+  const lines = [];
+  if (sum.care?.checkInMore) lines.push(`Check in with them more often${sum.care.why ? ` (${sum.care.why})` : ''}; they may not say cut themselves.`);
+  if (!personal) return lines.join(' ');
+  if (sum.sketch) lines.push(sum.sketch);
+  const q = [l1.planOrImprovise && `prefers to ${l1.planOrImprovise}`, l1.strangers && `with strangers: ${l1.strangers}`, l1.watchOrWatched && `would rather ${l1.watchOrWatched}`, l1.leadOrFollow && `would rather ${l1.leadOrFollow}`].filter(Boolean);
+  if (q.length) lines.push(`Traits: ${q.join(', ')}.${l1.traits ? ' ' + l1.traits : ''}`);
+  if (l1.toldWhatToDo) lines.push(`When told what to do, their first feeling is: ${l1.toldWhatToDo}.`);
+  if ((l2.strivings || []).length) lines.push(`Right now they are trying to: ${l2.strivings.join('; ')}.`);
+  const pr = [['doing as told', pt.conformity], ['making up their own mind', pt.selfDirection], ['being in charge', pt.power]].filter(([, n]) => n != null).map(([k, n]) => `${k}: ${rate(n)} like them`);
+  if (pr.length) lines.push(`Portraits: ${pr.join('; ')}.`);
+  if (l2.authority) lines.push(`Authority: ${l2.authority}${l2.reactance ? ` (pushback when told what to do: ${l2.reactance})` : ''}.`);
+  if (l2.machine) lines.push(`A machine telling them what to do: ${l2.machine}.`);
+  if (l3.hopedSelf || l3.fearedSelf) lines.push(`Hopes to become: ${l3.hopedSelf || '?'}; fears becoming: ${l3.fearedSelf || '?'}.`);
+  if (l3.currentConcern) lines.push(`On their mind lately: ${l3.currentConcern}.`);
+  if ((sum.material || []).length) lines.push(`Material: ${sum.material.join(' ')}`);
+  return lines.join(' ');
 }
 
 // What Mother must respect in every later performance with this person, as a line for its instructions (or '').
@@ -222,7 +262,7 @@ class SignupVoice {
 function rulesFor(summary, safety) {
   const lim = safety?.limits || {}, label = (v) => LIMITS.filter((x) => lim[x.id] === v).map((x) => x.label.toLowerCase());
   const no = label('no'), ask = label('ask'), b = (summary?.boundaries || []).filter(Boolean), a = (summary?.access || []).filter(Boolean);
-  const useMaterial = lim.personal === 'yes' && (summary?.material || []).length;
+  const profile = profileText(summary);
   return [no.length && `Never ask them to do these (their limits): ${no.join('; ')}.`,
     ask.length && `Check with them first ("okay?") before: ${ask.join('; ')}.`,
     b.length && `Firm rules from their sign-up, never to be broken: ${b.join(' ')}`,
@@ -230,7 +270,7 @@ function rulesFor(summary, safety) {
     a.length && `Access needs they told us: ${a.join('; ')}.`,
     summary?.preferredName && `They asked to be called ${summary.preferredName}.`,
     'If they say "cut", stop at once, for them and for anyone with them. If they say "break", go gentler or move on. They may make the OK hand sign to others to show, without words, that what is happening is fine with them.',
-    useMaterial && `What they told Mother at sign-up, which they agreed Mother may draw on: ${summary.material.join(' ')}`].filter(Boolean).join(' ');
+    profile && `From their sign-up conversation${summary?.useInPerformance === 'yes' ? ' (they agreed Mother may draw on it)' : ''}: ${profile}`].filter(Boolean).join(' ');
 }
 
-module.exports = { SignupVoice, rulesFor, FUNCTIONS, PARTS, PRINCIPLES, LIMITS };
+module.exports = { SignupVoice, rulesFor, profileText, FUNCTIONS, PARTS, PRINCIPLES, LIMITS };

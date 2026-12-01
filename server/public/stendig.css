@@ -206,3 +206,8 @@ body.live-desk .sessmeta .sm-docs a { color: var(--fg); }
 .cutbar{background:#e2231a;color:#fff;padding:10px 12px;margin:-4px 0 10px;font-size:13px;font-weight:700;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
 .cutbar b{font-size:20px}.cutbar button{background:#fff;color:#e2231a;border:0;border-radius:0;padding:5px 10px;font-weight:700;cursor:pointer}
 .is-cut{outline:3px solid #e2231a;outline-offset:-3px}
+
+/* Live desk: the participant's sign-up profile on their tile */
+.profilebox{border:1px solid currentColor;padding:8px 10px;margin:8px 0;font-size:13px;line-height:1.4}
+.profilebox summary{font-weight:700;cursor:pointer}.profilebox .pcare{font-weight:700;margin:6px 0}.profilebox .pcare:empty{display:none}
+.profilebox .plink{font-size:12px;text-decoration:underline}

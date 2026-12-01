@@ -9,11 +9,10 @@ const crypto = require('crypto');
 const EXPLAIN = {
   cut: 'Cut. If at any point you want everything to stop, say "cut", out loud. Or just take the earpiece out. Everything stops for you, straight away. You don\'t need to give a reason, and nobody will ask you for one. And if you hear someone else say "cut", stop what you\'re doing with them too.',
   break: 'Break. This is for when you want to carry on, but not quite like this. Say "break", and things keep going, but gentler, or Mother moves you on to something else. If you hear someone else say "break", ease off with them.',
-  ok: 'OK. This one is a sign, not a word. Make a circle with your thumb and finger, like this, the OK sign. Show it to the people around you, and it tells them, without words, that what\'s happening is fine with you. If someone shows it to you, show it back, if you\'re okay.',
+  ok: 'OK. This one is a hand sign, not a word: a circle made with your thumb and finger, the OK sign. Show it to the people around you, and it tells them, without words, that what\'s happening is fine with you.',
   debrief: 'Debrief. After you take part, you\'ll talk with the team about how it was. Sometimes these things land later, a day or a week after. So you can get in touch with us any time, about anything.',
-  responsible: 'And last, looking after yourself. You know yourself better than anyone. We\'ll do our very best to look after you. But only you can feel how something is, from the inside. So if anything doesn\'t feel right, we would really like you to tell us. Saying so is always welcome. It\'s never a problem.',
+  responsible: 'And last: you are responsible for yourself. You know yourself better than anyone. We\'ll do our very best to look after you, but only you can feel how something is, from the inside. So if anything doesn\'t feel right, we would really like you to tell us. Saying so is always welcome.',
 };
-const STYLE = 'Read this slowly, warmly and calmly, like a kind guide talking to one person, with small pauses between sentences: ';
 const MODELS = () => [process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview'];
 
 function wav(pcm, rate = 24000) {
@@ -30,7 +29,7 @@ class SignupExplain {
     this.making = new Map();
   }
   voice() { return process.env.GEMINI_SIGNUP_VOICE || process.env.GEMINI_LIVE_VOICE || 'Kore'; }
-  file(id) { return path.join(this.dir, `${id}-${crypto.createHash('sha256').update(this.voice() + EXPLAIN[id]).digest('hex').slice(0, 10)}.mp3`); }
+  file(id) { return path.join(this.dir, `${id}-${crypto.createHash('sha256').update('v2|' + this.voice() + EXPLAIN[id]).digest('hex').slice(0, 10)}.mp3`); }
   // The WAV for one principle: from the cache, or made now (several people asking at once share one request).
   async audio(id) {
     if (!EXPLAIN[id]) throw Error('No such principle.');
@@ -47,7 +46,7 @@ class SignupExplain {
       try {
         const r = await this.fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(this.key())}`, {
           method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(60000),
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: STYLE + EXPLAIN[id] }] }],
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: EXPLAIN[id] }] }],   // just the words: any instruction here gets read out
             generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: this.voice() } } } } }),
         });
         const d = await r.json();

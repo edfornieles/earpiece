@@ -99,7 +99,7 @@ function render() {
       </div>
       <input type="file" class="pfile" accept="image/*,.heic" hidden>
     </div>
-    ${signupHtml(x.signup)}
+    ${signupHtml(x.signup, x.pid)}
     <textarea class="o" placeholder="Notes">${esc(x.notes)}</textarea>
     <div class="sess">${x.sessions.length ? x.sessions.map((s) => `<div>In <a href="/files?k=${KEY}&s=${encodeURIComponent(s.session)}" target="_blank">${esc(title(s.session))}</a> <span class="meta">(${esc(s.how)})</span><span class="x" data-unlink="${esc(s.session)}" title="Remove from this session (only if they weren't on a phone in it)">remove</span></div>`).join('') : '<span class="meta">Not in a session yet</span>'}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary todesk" style="flex-basis:100%" title="Adds them to the people on the live desk: the next session if none is running, or this one">Add to the live desk</button><button class="open" style="flex:1">Connect to a session…</button><button class="delreg" style="color:#e88" title="Delete this registration (e.g. if they ask to be removed)">Delete…</button></div>
@@ -109,15 +109,28 @@ function render() {
     </div></div>`).join('') || '<div class="empty">Nobody yet. People appear here when they sign up on the sign-up page.</div>';
 }
 // From the online sign-up: their session, and what they told Mother (boundaries are firm rules for Mother).
-function signupHtml(u) {
+// The three-level profile (McAdams & Pals) from the sign-up conversation; older conversations used other fields.
+const RATE = ['not at all', 'a little', 'somewhat', 'a lot', 'very much'];
+function profileHtml(t, pid) {
+  const r = (k, v) => v == null || v === '' || (Array.isArray(v) && !v.length) ? '' : `<div><span class="meta">${k}</span> ${esc(Array.isArray(v) ? v.join('; ') : v)}</div>`;
+  const l1 = t.level1 || {}, l2 = t.level2 || {}, l3 = t.level3 || {}, pt = l2.portraits || {}, rate = (n) => n == null ? null : RATE[Math.max(1, Math.min(5, n)) - 1] + ' like them';
+  const levels = t.level1 || t.level2 || t.level3
+    ? `<b class="meta">1 · Traits</b>${r('Plan / improvise', l1.planOrImprovise)}${r('Strangers', l1.strangers)}${r('Watch / watched', l1.watchOrWatched)}${r('Lead / follow', l1.leadOrFollow)}${r('Told what to do', l1.toldWhatToDo)}${r('Others say', l1.othersSay)}${r('Reading', l1.traits)}
+       <b class="meta">2 · Goals, values, authority</b>${r('Trying to', l2.strivings)}${r('Doing as told', rate(pt.conformity))}${r('Own mind', rate(pt.selfDirection))}${r('In charge', rate(pt.power))}${r('Obeyed', l2.obeyed)}${r('Refused', l2.refused)}${r('Pushback', l2.reactance)}${r('Authority', l2.authority)}${r('A machine', l2.machine)}
+       <b class="meta">3 · Their story</b>${r('Memory', l3.selfDefiningMemory)}${r('Hopes to become', l3.hopedSelf)}${r('Fears becoming', l3.fearedSelf)}${r('On their mind', l3.currentConcern)}${r('Should have asked', l3.shouldHaveAsked)}`
+    : [['Days', t.days], ['Wants', t.wants], ['Authority', t.authority], ['The future', t.future], ['Problems', t.problems]].map(([k, v]) => r(k, v)).join('');
+  return `<details><summary class="meta">Profile${t.useInPerformance ? ` · Mother may use it: ${esc(t.useInPerformance)}` : ''}</summary>${levels}
+    <div><a href="/participants/${pid}/profile.md?k=${KEY}" target="_blank" style="color:var(--dim)">Full profile</a></div></details>`;
+}
+function signupHtml(u, pid) {
   if (!u) return '';
   const t = u.talk?.summary, row = (label, v) => v && (!Array.isArray(v) || v.length) ? `<div><span class="meta">${label}</span> ${esc(Array.isArray(v) ? v.join(' ') : v)}</div>` : '';
   return `<div class="signupinfo">
     ${row('Session', u.booking || 'not booked yet')}${row('Pronouns', u.pronouns)}${row('Phone', u.phone)}
     ${u.talk ? row('Talked with Mother', (u.talk.finished ? 'yes' : 'stopped before the end') + ` · ${u.talks} conversation${u.talks === 1 ? '' : 's'}`) : row('Talked with Mother', 'not yet')}
     ${u.safety ? row('Safety', u.safety.missing.length ? 'Not yet ticked: ' + u.safety.missing.join(', ') : 'All the principles ticked') + row('Will not', u.safety.no) + row('Ask first', u.safety.ask) + row('Allergies', u.safety.allergies) : row('Safety', 'not covered yet')}
-    ${t ? row('Follow up', t.followUp) + row('Boundaries', t.boundaries) + row('Access', t.access) + row('Call them', t.preferredName) + row('Sketch', t.sketch) : ''}
-    ${t ? `<details><summary class="meta">What they told Mother</summary>${[['Days', t.days], ['Wants', t.wants], ['Hopes for the piece', t.hopesForPiece], ['Authority', t.authority], ['Did as told', t.obeyed], ['Refused', t.refused], ['Orders or follow', t.ordersOrFollow], ['A machine telling them', t.machine], ['The future', t.future], ['Hoped-for self', t.hopedSelf], ['Feared self', t.fearedSelf], ['Problems', t.problems], ['People get wrong', t.peopleGetWrong], ['Never let anyone see', t.neverSeen], ['Being watched', t.beingWatched], ['Push them on', t.pushOn], ['Their questions', t.projectQuestions], ['Understood', [t.understanding, t.understandingNotes].filter(Boolean).join(': ')], ['Material for Mother', t.material]].map(([l, v]) => row(l, v)).join('')}</details>` : ''}
+    ${t ? row('Check in more', t.care?.checkInMore ? (t.care.why || 'yes') : null) + row('Follow up', t.followUp) + row('Boundaries', t.boundaries) + row('Access', t.access) + row('Call them', t.preferredName) + row('Sketch', t.sketch) : ''}
+    ${t ? profileHtml(t, pid) : ''}
   </div>`;
 }
 $('q').oninput = render; $('show').onchange = render;

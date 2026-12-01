@@ -484,6 +484,14 @@ async function applyCloud(ev, getFile) {
     return;
   }
   const s = signups.byToken(ev.token); if (!s) throw Error('No sign-up for that link here.');
+  if (ev.type === 'conversation') {   // a conversation held online: keep the transcript here and summarise it into their profile
+    const started = new Date(d.started || Date.now()), file = path.join(signupVoice.dir, s.id, `conversation-${started.toISOString().replace(/[:.]/g, '-')}.json`);
+    logWho('signup_talk_end', { who: s.name, reason: d.reason, seconds: Math.round((new Date(d.ended) - started) / 1000), finished: !!d.finished, online: true,
+      micSeconds: d.mic?.secondsReceived, soundSeconds: d.mic?.secondsWithSound, device: d.mic?.client?.ua?.match(/iPhone|iPad|Android|Macintosh|Windows/)?.[0] || null });
+    signupVoice.save(s, { started, ended: new Date(d.ended || Date.now()), reason: d.reason, finished: !!d.finished, parts: d.parts || [], transcript: d.transcript || [], mic: d.mic, online: true }, file)
+      .catch((e) => logWho('signup_summary_failed', { who: s.name, error: e.message }));
+    return;
+  }
   if (ev.type === 'safety') {
     if (d.principle && PRINCIPLES.some((x) => x.id === d.principle)) signups.setSafety(s.id, { principle: d.principle });
     if (d.limits && typeof d.limits === 'object') { signups.setSafety(s.id, { limits: d.limits, allergies: String(d.allergies || '').slice(0, 300) });
@@ -499,11 +507,15 @@ async function applyCloud(ev, getFile) {
 }
 function cloudState() {
   const c = registry.consent();
+  const today = new Date().toDateString();
   return { config: { page: signups.page(), consent: { text: c.text, version: c.version }, principles: PRINCIPLES, limits: LIMITS, mail: mailOn(),
+      guide: signupVoice.guide(), brief: signupVoice.brief(), voice: process.env.GEMINI_SIGNUP_VOICE || process.env.GEMINI_LIVE_VOICE || 'Kore', model: process.env.GEMINI_LIVE_MODEL || null,
       explain: process.env.GEMINI_API_KEY ? Object.fromEntries(PRINCIPLES.map((x) => [x.id, signupExplain.version(x.id)])) : null,
       slots: signups.slots().map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', places: x.places, held: x.held, closed: !!x.closed })) },
     people: signups.list().map((s) => ({ id: s.id, token: s.token, name: s.name, email: s.email, booking: s.booking || null, offer: s.offer || null, free: s.free || [], note: s.availability || '',
-      safety: s.safety || null, talked: !!s.conversation, finished: !!s.conversation?.finished, declined: s.declined || [] })) };
+      safety: s.safety || null, talked: !!s.conversation, finished: !!s.conversation?.finished, declined: s.declined || [],
+      pronouns: s.pronouns || '', face: s.face ?? null, summary: s.conversation?.summary || null,
+      macTalksOn: new Date().toISOString().slice(0, 10), macTalksToday: (s.conversations || []).filter((x) => new Date(x.at).toDateString() === today).length })) };
 }
 const cloudSync = new CloudSync({ url: process.env.CLOUD_SIGNUP_URL, key: process.env.SYNC_KEY, root: __dirname, apply: applyCloud, state: cloudState, log: (type, data) => logWho(type, data) });
 setTimeout(() => cloudSync.start(), 4000);

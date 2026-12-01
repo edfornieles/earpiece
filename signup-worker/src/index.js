@@ -1,3 +1,4 @@
+export { Talk } from './talk.js';
 // Mother's public sign-up on Cloudflare. See wrangler.jsonc for how it fits with the studio Mac.
 // Pages: /signup/ (sign-up), /signup/book (their sessions). API: /signup/api/*. The conversation: /signup/voice (to the Mac).
 // The Mac syncs through /signup/sync/* with the shared SYNC_KEY.
@@ -88,7 +89,7 @@ async function submit(request, env) {
     env.DB.prepare('INSERT INTO hits (ip, at) VALUES (?, ?)').bind(ip, Date.now()),
     env.DB.prepare('DELETE FROM hits WHERE at < ?').bind(hour),
   ]);
-  const m = await mac(env);
+  const m = env.GEMINI_API_KEY ? { ok: true, voice: true } : await mac(env);
   return json({ ok: true, name, token, voice: m.ok && m.voice });
 }
 
@@ -143,13 +144,13 @@ async function sync(request, env, url, path) {
   }
   if (path === '/signup/sync/state' && request.method === 'POST') {   // the Mac: page, consent, schedule, and everyone's state
     const d = await request.json(), applied = Number(d.applied) || 0, ops = [];
-    for (const k of ['page', 'consent', 'principles', 'limits', 'explain', 'slots', 'mail']) if (d.config?.[k] !== undefined) ops.push(setCfg(env, k, d.config[k]));
+    for (const k of ['page', 'consent', 'principles', 'limits', 'explain', 'slots', 'mail', 'guide', 'brief', 'voice', 'model']) if (d.config?.[k] !== undefined) ops.push(setCfg(env, k, d.config[k]));
     // Someone who has done something here the Mac hasn't applied yet keeps their version until the next sync.
     const waiting = new Set(((await env.DB.prepare('SELECT DISTINCT token FROM events WHERE seq > ?').bind(applied).all()).results || []).map((r) => r.token));
     const seen = new Set();
     for (const p of d.people || []) {
       if (!p?.token || !p.id) continue; seen.add(p.token);
-      if (!waiting.has(p.token)) ops.push(savePerson(env, p, 1));
+      if (!waiting.has(p.token)) { const here = await person(env, p.token); ops.push(savePerson(env, { ...p, talksOn: here?.talksOn, talksToday: here?.talksToday }, 1)); }
     }
     const known = (await env.DB.prepare('SELECT token FROM people WHERE imported = 1').all()).results || [];
     for (const r of known) if (!seen.has(r.token) && !waiting.has(r.token)) ops.push(env.DB.prepare('DELETE FROM people WHERE token = ?').bind(r.token));   // removed on the Mac
@@ -167,13 +168,15 @@ export default {
       if (path === '/signup/') return asset('/signup.html', { 'cache-control': 'no-store' });
       if (path === '/signup/book') return asset('/book.html', { 'cache-control': 'no-store' });
       if (['/signup/audio.js', '/signup/worklets.js', '/signup/stendig.css'].includes(path)) return asset(path.replace('/signup', ''), { 'cache-control': 'no-cache' });
-      if (path === '/signup/voice') {   // the spoken conversation runs on the Mac
+      if (path === '/signup/voice') {   // the spoken conversation: here (one Durable Object per person), or on the Mac if no Gemini key is set here
         if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'no' }, 400);
-        return fetch(new Request((env.ORIGIN || ORIGIN_DEFAULT) + path + url.search, request));
+        if (!env.GEMINI_API_KEY) return fetch(new Request((env.ORIGIN || ORIGIN_DEFAULT) + path + url.search, request));
+        const token = url.searchParams.get('t') || ''; if (!/^[\w-]{16,40}$/.test(token)) return json({ error: 'no' }, 400);
+        return env.TALK.get(env.TALK.idFromName(token)).fetch(request);
       }
       if (path.startsWith('/signup/sync/')) return sync(request, env, url, path);
       if (path === '/signup/api/info') {
-        const today = now().slice(0, 10), m = await mac(env), consent = await cfg(env, 'consent', null);
+        const today = now().slice(0, 10), m = env.GEMINI_API_KEY ? { ok: true, voice: true } : await mac(env), consent = await cfg(env, 'consent', null);
         if (!consent) return json({ error: 'Sign-up is being set up. Please try again in a few minutes.' }, 503);
         const slots = await cfg(env, 'slots', []);
         return json({ page: await cfg(env, 'page', {}), consent: consent.text, version: consent.version, voice: m.ok && m.voice, principles: await cfg(env, 'principles', []), limits: await cfg(env, 'limits', []),
@@ -181,7 +184,7 @@ export default {
       }
       if (path === '/signup/api/me') {
         const p = await person(env, url.searchParams.get('t')); if (!p) return json({ error: 'This link is not valid. Please sign up again.' }, 404);
-        const m = await mac(env, p.token);
+        const m = env.GEMINI_API_KEY ? { ok: true, voice: true, known: true } : await mac(env, p.token);
         return json({ name: p.name, talked: !!p.talked, finished: !!p.finished, voice: m.ok && m.voice && m.known, safety: p.safety || null });
       }
       if (path === '/signup/api/safety' && request.method === 'POST') {

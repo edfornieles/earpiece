@@ -8,3 +8,5 @@ CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, token 
 CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- hits: sign-ups per connection in the last hour (a brake on bots).
 CREATE TABLE IF NOT EXISTS hits (ip TEXT NOT NULL, at INTEGER NOT NULL);
+-- live: conversations happening now (for the limit on how many at once).
+CREATE TABLE IF NOT EXISTS live (token TEXT PRIMARY KEY, at INTEGER NOT NULL);

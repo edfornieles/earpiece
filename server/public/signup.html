@@ -22,6 +22,7 @@ ol.parts span b{display:block;font-size:17px}ol.parts span{font-size:14px;color:
 ol.parts span b{color:var(--ink)}
 label.f{display:block;font-size:13px;font-weight:700;margin:20px 0 4px}
 label.f small{font-weight:400;color:var(--dim)}
+#free-note{width:100%;font:inherit;font-size:17px;color:var(--ink);background:transparent;border:1px solid var(--ink);border-radius:0;padding:10px;margin-bottom:12px}
 input[type=text],input[type=email],input[type=tel]{width:100%;font:inherit;font-size:19px;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--ink);border-radius:0;padding:8px 0}
 input:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 .check{display:flex;gap:12px;align-items:flex-start;margin:16px 0;font-size:16px;cursor:pointer}
@@ -182,6 +183,8 @@ button:disabled{opacity:.3;cursor:default}
   <p class="dim" id="free-test"></p>
   <div id="free-days"><p class="dim">Loading the sessions…</p></div>
   <p class="dim" id="free-count"></p>
+  <label class="f" for="free-note">Anything else about when you can come? <span class="dim">(optional, e.g. "only afternoons", "away 20–27 January")</span></label>
+  <textarea id="free-note" maxlength="1000" rows="3"></textarea>
   <p class="err" id="e-free" role="alert"></p>
   <button id="submit">Sign up</button>
   <button class="ghost" id="free-back">Back</button>
@@ -210,6 +213,7 @@ button:disabled{opacity:.3;cursor:default}
     <p class="dim" id="before-text">Use headphones if you can, somewhere quiet. Your browser will ask to use your microphone. The conversation is recorded and kept with your sign-up, and you can stop at any time.</p>
     <button id="talk-start">Start talking with Mother</button>
   </div>
+  <p class="dim" id="talk-sessions" hidden>Your session and when you're free: <a id="talk-sessions-link">see or change them</a></p>
   <div id="talk-live" hidden>
     <div class="talk-parts two-parts" id="talk-parts"><div data-part="project"><b>1</b>The project</div><div data-part="you"><b>2</b>You</div></div>
     <div class="state" id="state"><i></i><b id="state-text">Connecting…</b></div>
@@ -224,7 +228,7 @@ button:disabled{opacity:.3;cursor:default}
 <section class="step" id="s-done" hidden>
   <div class="done-big" id="done-title">Thank you</div>
   <p id="done-text"></p>
-  <a id="done-book" class="btn" hidden>Your sessions</a>
+  <a id="done-book" class="btn" hidden>Your sessions and when you're free</a>
   <div id="done-later" hidden><p class="dim">Keep this link to come back and talk with Mother:</p><div class="link" id="done-link"></div></div>
 </section>
 </main>
@@ -290,7 +294,7 @@ document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
 const pronouns = () => { const v = document.querySelector('input[name=pron]:checked')?.value; return v === 'other' ? $('pronouns').value.trim() : v === 'none' || !v ? '' : v; };
 document.querySelectorAll('input[name=pron]').forEach((r) => { r.checked = store.getItem('pron') === r.value; r.onchange = () => { store.setItem('pron', r.value); $('pronouns').hidden = r.value !== 'other'; if (r.value === 'other') $('pronouns').focus(); }; });
 $('pronouns').hidden = store.getItem('pron') !== 'other';
-for (const id of ['name', 'email', 'phone', 'pronouns', 'sig']) { $(id).value = store.getItem(id) || ''; $(id).oninput = () => store.setItem(id, $(id).value); }
+for (const id of ['name', 'email', 'phone', 'pronouns', 'sig', 'free-note']) { $(id).value = store.getItem(id) || ''; $(id).oninput = () => store.setItem(id, $(id).value); }
 for (const id of ['adult', 'contact', 'agree']) { $(id).checked = store.getItem(id) === '1'; $(id).onchange = () => store.setItem(id, $(id).checked ? '1' : ''); }
 document.querySelectorAll('input[name=face]').forEach((r) => { r.checked = store.getItem('face') === r.value; r.onchange = () => store.setItem('face', r.value); });
 
@@ -416,7 +420,7 @@ $('submit').onclick = async () => {
   try {
     const r = await fetch('/signup/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: pronouns(), website: $('website').value,
-      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos: face() === 'yes' ? photos : {}, free: [...free], version: info?.version }) });
+      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), availability: $('free-note').value.trim(), face: face() === 'yes', photos: face() === 'yes' ? photos : {}, free: [...free], version: info?.version }) });
     const d = await r.json();
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
@@ -606,7 +610,7 @@ fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
       renderSafety();
       const started = Object.keys(safety.principles).length, allTicked = !(info.principles || []).some((x) => !safety.principles[x.id]);
       if (!allTicked) { show('s-safety', 'replace'); if (!started) $('signed-line').textContent = `Welcome back, ${me.name}.`; else $('signed-line').hidden = true; }
-      else if (me.voice) { show('s-talk', 'replace'); if (me.finished) $('talk-start').textContent = 'Talk again'; }
+      else if (me.voice) { show('s-talk', 'replace'); if (me.finished) $('talk-start').textContent = 'Talk again'; $('talk-sessions-link').href = '/signup/book?t=' + encodeURIComponent(token); $('talk-sessions').hidden = false; }
       else done(`You're signed up, ${me.name}.`);
       return;
     }

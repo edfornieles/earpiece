@@ -87,3 +87,19 @@ test('signing up again with the same email starts fresh: no carried-over convers
   assert.equal(b.conversations.length, 1);   // the earlier conversation stays on record
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('emails wait as drafts (one per kind, any number of custom ones), can be edited, and the availability note is kept', (t) => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'); const { Signups, emails } = require('../signups');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mother-msg-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const s = new Signups(dir);
+  const { signup } = s.add({ name: 'Ann Example', email: 'ann@example.com', adult: true, agree: true, contact: true });
+  const a = s.draftMessage(signup.id, { kind: 'schedule', subject: 'One', text: 'x' });
+  s.draftMessage(signup.id, { kind: 'schedule', subject: 'Two', text: 'y' });
+  s.draftMessage(signup.id, { kind: 'custom', subject: 'C1', text: 'z' }); s.draftMessage(signup.id, { kind: 'custom', subject: 'C2', text: 'z' });
+  assert.deepEqual(s.get(signup.id).messages.map((m) => m.subject), ['Two', 'C1', 'C2']);
+  s.setMessage(signup.id, a.id, { text: 'edited', status: 'sent' }); assert.equal(s.message(signup.id, a.id).text, 'edited');
+  s.discardMessage(signup.id, a.id); assert.throws(() => s.message(signup.id, a.id), /no longer there/);
+  s.setFree(signup.id, [], 'only afternoons'); assert.equal(s.publicView(s.get(signup.id)).note, 'only afternoons');
+  const r = emails.reminder({ name: 'Ann' }, { title: 'Mother', where: '' }, 'https://x/signup/book?t=A', { date: '2027-01-16', start: '12:00', minutes: 60 });
+  assert.match(r.subject, /see you on Saturday 16 January at 12:00/); assert.match(r.text, /https:\/\/x\/signup\/\?t=A/);
+});

@@ -43,7 +43,7 @@
   <section class="panel">
     <h2>Not booked yet</h2>
     <p class="hint" id="wcount"></p>
-    <div class="tools"><button id="selall">Select all</button><button id="invite" class="primary" disabled>Email: tell us when you are free</button></div>
+    <div class="tools"><button id="selall">Select all</button><button id="invite" class="primary" disabled>Draft email: tell us when you are free</button></div>
     <ul id="waiting"></ul>
   </section>
 </div></main>
@@ -75,9 +75,9 @@ function render() {
     <div><b>${esc(s.name)}</b><small>${s.offer ? 'Asked about ' + esc(s.offer.when) + ' · waiting for them' : s.free ? `Free for ${s.free} session${s.free === 1 ? '' : 's'}` : 'Has not said when they are free'}${s.invitedAt ? ' · emailed ' + new Date(s.invitedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</small>
     <button class="copylink link" title="Their private page: when they are free, and confirming a session">Copy their link</button></div></li>`).join('');
   for (const id of [...sel]) if (!waiting.some((s) => s.id === id)) sel.delete(id);
-  $('invite').disabled = !sel.size || !data.mail.configured;
-  $('invite').textContent = sel.size ? `Email ${sel.size}: tell us when you are free` : 'Email: tell us when you are free';
-  $('invite').title = data.mail.configured ? '' : 'Set up email on the Team page first';
+  $('invite').disabled = !sel.size;
+  $('invite').textContent = sel.size ? `Draft email for ${sel.size}: tell us when you are free` : 'Draft email: tell us when you are free';
+  $('invite').title = 'Each email waits on their profile (Participants) until you check it and press Send';
 }
 async function act(body) {
   busy = true;
@@ -87,7 +87,7 @@ async function act(body) {
 async function load() { if (busy) return; try { data = await api('signups'); render(); $('notice').textContent = ''; } catch (e) { $('notice').textContent = e.message; } }
 function book(id, slot) {
   const s = data.signups.find((x) => x.id === id), x = data.slots.find((y) => y.id === slot); if (!s || !x) return;
-  const email = data.mail.configured && confirm(`Book ${s.name} into ${x.label}.\n\nEmail them a confirmation? (Cancel = book without emailing)`);
+  const email = confirm(`Book ${s.name} into ${x.label}.\n\nDraft a confirmation email for them? It waits on their profile until you send it. (Cancel = book without one)`);
   act({ op: 'book', id, slot, email });
 }
 $('days').addEventListener('change', (e) => { if (e.target.matches('.pick')) e.target.closest('.ask').querySelector('.check').disabled = !e.target.value; });
@@ -95,7 +95,7 @@ $('days').addEventListener('change', (e) => { if (e.target.matches('.pick')) e.t
 async function ask(id, slot) {
   const s = data.signups.find((x) => x.id === id), x = data.slots.find((y) => y.id === slot); if (!s || !x) return;
   const r = await act({ op: 'offer', id, slot });
-  if (r?.link && !data.mail.configured) navigator.clipboard?.writeText(r.link).then(() => toast(`Email is not set up. ${s.name}'s link is copied: send it to them.`), () => {});
+  if (r?.link && !data.mail.configured) navigator.clipboard?.writeText(r.link).then(() => toast(`Email is not set up yet: ${s.name}'s link is copied, so you can send it to them yourself.`), () => {});
 }
 $('days').addEventListener('click', (e) => {
   const el = e.target.closest('.slot'); if (!el) return; const x = data.slots.find((y) => y.id === el.dataset.id);
@@ -112,7 +112,7 @@ $('waiting').addEventListener('click', (e) => { const li = e.target.closest('li[
 $('selall').onclick = () => { data.signups.filter((s) => !s.booking).forEach((s) => sel.add(s.id)); render(); };
 $('invite').onclick = () => {
   const people = data.signups.filter((s) => sel.has(s.id)), again = people.filter((s) => s.invitedAt).length;
-  if (!confirm(`Email the schedule to ${people.length} ${people.length === 1 ? 'person' : 'people'}?${again ? `\n\n${again} of them were sent it before and will get it again.` : ''}\n\nEach gets their own link to book.`)) return;
+  if (!confirm(`Draft the schedule email for ${people.length} ${people.length === 1 ? 'person' : 'people'}?${again ? `\n\n${again} of them were sent it before.` : ''}\n\nNothing is sent yet: each email waits on their profile (Participants) for you to check and send.`)) return;
   act({ op: 'invite', ids: [...sel] }).then((r) => { if (r) { sel.clear(); render(); } });
 };
 $('addslots').onclick = () => act({ op: 'addSlots', date: $('s-date').value, start: $('s-start').value, end: $('s-end').value, minutes: $('s-min').value, places: $('s-places').value, note: $('s-note').value });

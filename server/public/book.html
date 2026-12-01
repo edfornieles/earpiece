@@ -41,6 +41,8 @@ button:focus-visible,.btn:focus-visible{outline:2px solid var(--ink);outline-off
   <h2>When you're free</h2>
   <p class="dim">Tap every session you could come to. We'll email you to check one with you.</p>
   <div id="free-days"></div>
+  <label class="dim" for="freenote" style="display:block;margin:16px 0 6px">Anything else about when you can come? <span>(optional, e.g. "only afternoons", "away 20–27 January")</span></label>
+  <textarea id="freenote" maxlength="1000" rows="3" style="width:100%;font:inherit;padding:10px;border:1px solid currentColor;background:transparent;color:inherit"></textarea>
   <button id="savefree" disabled>Save</button>
 </div>
 <p class="err" id="err" role="alert"></p>
@@ -71,7 +73,7 @@ function render() {
   $('mine').innerHTML = d.booking ? `<div class="card"><small>Your session</small><div class="when">${esc(when(d.booking))}</div>${d.page.where ? `<p class="dim">Where: ${esc(d.page.where)}</p>` : ''}
     <div class="two"><a class="btn" href="${esc(gcal(d.booking))}" target="_blank" rel="noopener">Google Calendar</a><a class="btn ghost" href="${BASE}calendar?t=${encodeURIComponent(T)}">Apple or Outlook</a></div>
     <button class="ghost" id="cancel">I can no longer come</button></div>` : '';
-  if (!dirty) free = new Set(d.free || []);
+  if (!dirty) { free = new Set(d.free || []); if (document.activeElement !== $('freenote')) $('freenote').value = d.note || ''; }
   renderFree();
   if ($('yes')) $('yes').onclick = () => answer('confirm');
   if ($('no')) $('no').onclick = () => answer('decline');
@@ -96,6 +98,7 @@ function renderFree() {
   }).join('');
   $('savefree').disabled = !dirty;
 }
+$('freenote').addEventListener('input', () => { dirty = true; $('savefree').disabled = false; });
 $('free-days').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   if (b.dataset.id) free.has(b.dataset.id) ? free.delete(b.dataset.id) : free.add(b.dataset.id);
@@ -104,7 +107,7 @@ $('free-days').addEventListener('click', (e) => {
 });
 $('savefree').onclick = async () => {
   $('savefree').disabled = true;
-  try { data = await call({ op: 'free', slots: [...free] }); dirty = false; render(); $('savefree').textContent = 'Saved'; setTimeout(() => { $('savefree').textContent = 'Save'; }, 2000); }
+  try { data = await call({ op: 'free', slots: [...free], note: $('freenote').value }); dirty = false; render(); $('savefree').textContent = 'Saved'; setTimeout(() => { $('savefree').textContent = 'Save'; }, 2000); }
   catch (e) { $('err').textContent = e.message; $('savefree').disabled = false; }
 };
 call().then((d) => { data = d; render(); }).catch((e) => { $('sub').textContent = e.message; });

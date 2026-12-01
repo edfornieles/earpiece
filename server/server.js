@@ -147,8 +147,13 @@ if (adopted) {   // registrations added to "the next session" now belong to this
 }
 const regView = (x) => ({ pid: x.pid, number: x.number, name: x.name, email: x.email, face: x.face, registered: x.registered, notes: x.notes || '', sessions: x.sessions, photo: x.photo && fs.existsSync(path.join(__dirname, x.photo)) ? `/participants/${x.pid}/photo.jpg` : '/no-photo.svg', photoInfo: x.photoInfo || null, portrait: x.portrait ? `/participants/${x.pid}/portrait.jpg?v=${encodeURIComponent(x.portraitInfo?.at || '')}` : null, portraitInfo: x.portraitInfo || null, photos:Object.fromEntries(['front','left','right'].filter(a=>a==='front'||x.photos?.[a]).map(a=>[a,`/participants/${x.pid}/${a==='front'?'photo.jpg':'photo-'+a+'.jpg'}`])), signup: signupInfo(x.pid) });
 // For the Participants page: their sign-up (booked session, the conversation with Mother) if they signed up online.
-const signupInfo = (pid) => { const s = signupFor(pid); if (!s) return null; const x = s.booking && signups.slot(s.booking.slot);
-  return { id: s.id, phone: s.phone, pronouns: s.pronouns, talkLink: `${signupBase()}/signup/?t=${s.token}`, link: bookLink(s), booking: x ? slotWhen(x) : null, talk: s.conversation || null, talks: (s.conversations || []).length,
+const signupInfo = (pid) => { const s = signupFor(pid); if (!s) return null; const x = s.booking && signups.slot(s.booking.slot), asked = s.offer && signups.slot(s.offer.slot);
+  const label = (id) => { const y = signups.slot(id); return y ? slotWhen(y) : null; };
+  const reg = registry.get(pid);
+  return { id: s.id, createdAt: s.createdAt, invitedAt: s.invitedAt || null, freeAt: s.freeAt || null, note: s.availability || '',
+    free: (s.free || []).map(label).filter(Boolean), offer: asked ? { when: slotWhen(asked), at: s.offer.at, by: s.offer.by } : null,
+    bookedAt: s.booking?.at || null, bookedBy: s.booking?.by || null, cancelledAt: s.cancelledAt || null, declined: (s.declined || []).map((d) => ({ when: label(d.slot) || 'a session since removed', at: d.at })),
+    attended: (reg?.sessions || []).map((r) => r.session), messages: s.messages || [], mailOn: mailOn(), phone: s.phone, pronouns: s.pronouns, talkLink: `${signupBase()}/signup/?t=${s.token}`, link: bookLink(s), booking: x ? slotWhen(x) : null, talk: s.conversation || null, talks: (s.conversations || []).length,
     safety: s.safety ? { ticked: PRINCIPLES.filter((p) => s.safety.principles?.[p.id]).map((p) => p.title), missing: PRINCIPLES.filter((p) => !s.safety.principles?.[p.id]).map((p) => p.title),
       no: LIMITS.filter((l) => s.safety.limits?.[l.id] === 'no').map((l) => l.label), ask: LIMITS.filter((l) => s.safety.limits?.[l.id] === 'ask').map((l) => l.label), allergies: s.safety.allergies || '', limitsDone: !!s.safety.limitsAt } : null }; };
 const recentRegs = () => registry.list.filter((x) => Date.now() - Date.parse(x.registered) < 36 * 3600e3).map(regView);
@@ -429,6 +434,9 @@ const signups = new Signups(path.join(__dirname, 'participants'));
 const signupBase = () => String(process.env.SIGNUP_URL || process.env.PUBLIC_URL || phoneBase || `http://localhost:${PORT}`).replace(/\/+$/, '');
 const bookLink = (s) => `${signupBase()}/signup/book?t=${s.token}`;
 const mailOn = () => !!(MAIL.user && MAIL.pass);
+// Every email to a participant starts as a draft on their profile (Participants): someone on the team reads it and presses Send.
+const draftMail = (s, mail, kind) => { const m = signups.draftMessage(s.id, { kind, ...mail }); logWho('email_drafted', { who: s.name, kind }); return m; };
+const MSG_KINDS = { schedule: 'When are you free?', offer: 'Can you come to this session?', booked: 'You are booked', reminder: 'Reminder', received: 'Thanks for signing up', custom: 'Message' };
 const mailSignup = (s, mail, what) => mailOn() ? mailer.sendMail({ to: s.email, ...mail }, MAIL).then(() => true, (e) => { logWho('signup_mail_failed', { to: s.email, what, error: e.message }); return false; }) : Promise.resolve(false);
 const { SignupVoice, rulesFor, profileText, PRINCIPLES, LIMITS } = require('./signup-voice');
 // What people asked for in their sign-up conversation (boundaries, access needs, the name to use): firm rules for
@@ -528,7 +536,7 @@ async function signupPage(req, res, u, p) {
       hits.push(Date.now()); signupHits.set(ip, hits);
       logWho('signup', { who: signup.name, again: !isNew, face: d.face, pid: x.pid });
       toControls({ type: 'registry', list: recentRegs() });
-      if (isNew) mailSignup(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
+      if (isNew) draftMail(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
       return json(res, { ok: true, name: signup.name, token: signup.token, voice: signupVoice.available() });
     }
     res.writeHead(404); return res.end();
@@ -547,7 +555,7 @@ async function signupApi(req, res, u, p) {
       const { signup, isNew } = signups.add(d, registry.consent());
       hits.push(Date.now()); signupHits.set(ip, hits);
       logWho('signup', { who: signup.name, again: !isNew });
-      if (isNew) mailSignup(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
+      if (isNew) draftMail(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
       return json(res, { ok: true, name: signup.name, mail: mailOn() });
     }
     if (p === '/signup-api/booking') {
@@ -555,11 +563,11 @@ async function signupApi(req, res, u, p) {
       if (!s) return json(res, { error: 'This link does not work any more. Reply to our email and we will send you a new one.' }, 404);
       if (req.method === 'POST') {
         const d = await readBody(req, 5e3);
-        if (d.op === 'free') { signups.setFree(s.id, d.slots); logWho('signup_free', { who: s.name, sessions: s.free.length }); }
+        if (d.op === 'free') { signups.setFree(s.id, d.slots, d.note); logWho('signup_free', { who: s.name, sessions: s.free.length }); }
         else if (d.op === 'confirm' || d.op === 'decline') {
           const { slot: x } = signups.answer(s.id, d.op === 'confirm');
           logWho(d.op === 'confirm' ? 'booking' : 'booking_declined', { who: s.name, slot: slotWhen(x), by: 'themselves' });
-          if (d.op === 'confirm') mailSignup(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
+          if (d.op === 'confirm') draftMail(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
         }
         else if (d.op === 'cancel') { if (signups.cancel(s.id).was) logWho('booking_cancelled', { who: s.name, by: 'themselves' }); }
         else throw Error('Something went wrong. Please reload the page.');
@@ -588,28 +596,59 @@ async function signupsAction(d, who) {
   else if (d.op === 'removeSlot') { const r = signups.removeSlot(d.id); logWho('schedule_slot_removed', { who: by, slot: slotWhen(r.slot), unbooked: r.unbooked.map((s) => s.name) }); return { message: r.unbooked.length ? `Removed. Now without a time: ${r.unbooked.map((s) => s.name).join(', ')}` : 'Removed' }; }
   else if (d.op === 'book') {
     const s = signups.book(d.id, d.slot, by), x = signups.slot(d.slot); logWho('booking', { who: s.name, slot: slotWhen(x), by });
-    const sent = d.email !== false && await mailSignup(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
-    return { message: `${s.name}: ${slotWhen(x)}${sent ? '. Confirmation emailed.' : ''}` };
+    if (d.email !== false) draftMail(s, signupEmails.booked(s, signups.page(), bookLink(s), x), 'booked');
+    return { message: `${s.name}: ${slotWhen(x)}${d.email !== false ? '. A confirmation email is waiting on their profile for you to send.' : ''}` };
   } else if (d.op === 'cancel') { const r = signups.cancel(d.id, by); if (r.was) logWho('booking_cancelled', { who: r.signup.name, by }); }
   else if (d.op === 'offer') {   // "Check availability": ask them to confirm this session
     const s = signups.offer(d.id, String(d.slot || ''), by), x = signups.slot(d.slot);
     logWho('booking_asked', { who: s.name, slot: slotWhen(x), by });
-    const sent = await mailSignup(s, signupEmails.offer(s, signups.page(), bookLink(s), x), 'offer');
-    return { message: sent ? `Asked ${s.name} by email` : `Held a place for ${s.name}. Email is not set up: copy their link and send it to them.`, link: bookLink(s) };
+    draftMail(s, signupEmails.offer(s, signups.page(), bookLink(s), x), 'offer');
+    return { message: `Held a place for ${s.name}. The email asking them is waiting on their profile (Participants) for you to check and send.`, link: bookLink(s) };
   }
   else if (d.op === 'withdraw') { const s = signups.get(d.id), was = signups.withdraw(d.id); if (was) logWho('booking_ask_withdrawn', { who: s.name, by }); }
   else if (d.op === 'notes') signups.update(d.id, { notes: d.notes });
   else if (d.op === 'resummarise') { const x = signups.get(d.id); if (!x) throw Error('That sign-up no longer exists.'); await signupVoice.resummarise(x); return { message: 'Summarised' }; }
   else if (d.op === 'remove') logWho('signup_removed', { who: signups.remove(d.id).name, by });
   else if (d.op === 'invite') {
-    if (!mailOn()) throw Error('Email is not set up yet (Team page). Copy each person\'s booking link instead.');
     const open = signups.slots().filter((x) => !x.closed); if (!open.length) throw Error('Add some times to the schedule first.');
     const people = (d.ids || []).map((id) => signups.get(id)).filter(Boolean); if (!people.length) throw Error('Choose who to send it to.');
-    const failed = [];
-    for (const s of people) { if (await mailSignup(s, signupEmails.schedule(s, signups.page(), bookLink(s), open), 'schedule')) signups.markInvited(s.id); else failed.push(s.name); }
-    logWho('schedule_sent', { who: by, count: people.length - failed.length, failed });
-    return { message: failed.length ? `Sent to ${people.length - failed.length}. Failed: ${failed.join(', ')} (see the activity log).` : `Schedule sent to ${people.length} ${people.length === 1 ? 'person' : 'people'}` };
-  } else throw Error('Choose a sign-up action.');
+    for (const s of people) draftMail(s, signupEmails.schedule(s, signups.page(), bookLink(s), open), 'schedule');
+    logWho('schedule_drafted', { who: by, count: people.length });
+    return { message: `Drafted for ${people.length} ${people.length === 1 ? 'person' : 'people'}. Each email is waiting on their profile (Participants) for you to check and send.` };
+  }
+  // Messages on their profile: draft a new one, send one (after any edits), or throw one away.
+  else if (d.op === 'msgDraft') {
+    const s = signups.get(d.id); if (!s) throw Error('That sign-up no longer exists.');
+    const page = signups.page(), link = bookLink(s), x = s.booking && signups.slot(s.booking.slot), asked = s.offer && signups.slot(s.offer.slot);
+    const mail = d.kind === 'schedule' ? signupEmails.schedule(s, page, link, signups.slots().filter((y) => !y.closed))
+      : d.kind === 'reminder' ? (x ? signupEmails.reminder(s, page, link, x) : null)
+      : d.kind === 'offer' ? (asked ? signupEmails.offer(s, page, link, asked) : null)
+      : d.kind === 'booked' ? (x ? signupEmails.booked(s, page, link, x) : null)
+      : signupEmails.custom(s, page, link);
+    if (!mail) throw Error(d.kind === 'offer' ? 'Ask them about a session first (Schedule).' : 'They are not booked into a session yet.');
+    draftMail(s, mail, MSG_KINDS[d.kind] ? d.kind : 'custom');
+  }
+  else if (d.op === 'msgSend') {
+    const s = signups.get(d.id); if (!s) throw Error('That sign-up no longer exists.');
+    if (!mailOn()) throw Error('Email is not set up yet, so nothing can be sent from here. Copy the text and send it yourself.');
+    const m = signups.setMessage(d.id, d.mid, { subject: d.subject, text: d.text });
+    if (m.status === 'sent') throw Error('That email has already been sent.');
+    const ok = await mailSignup(s, { subject: m.subject, text: m.text }, m.kind);
+    signups.setMessage(d.id, d.mid, ok ? { status: 'sent', sentAt: new Date().toISOString(), sentBy: by } : { status: 'draft', failedAt: new Date().toISOString() });
+    if (!ok) throw Error('The email could not be sent (see the activity log). It is still a draft.');
+    if (m.kind === 'schedule') signups.markInvited(s.id);
+    logWho('email_sent', { who: s.name, kind: m.kind, by });
+    return { message: `Sent to ${s.name}` };
+  }
+  else if (d.op === 'msgSave') signups.setMessage(d.id, d.mid, { subject: d.subject, text: d.text });
+  else if (d.op === 'msgSent') {   // sent by hand (email not set up here): keep the record
+    const s = signups.get(d.id); if (!s) throw Error('That sign-up no longer exists.');
+    const m = signups.setMessage(d.id, d.mid, { subject: d.subject, text: d.text, status: 'sent', sentAt: new Date().toISOString(), sentBy: by + ' (by hand)' });
+    if (m.kind === 'schedule') signups.markInvited(s.id);
+    logWho('email_marked_sent', { who: s.name, kind: m.kind, by });
+  }
+  else if (d.op === 'msgDiscard') signups.discardMessage(d.id, d.mid);
+  else throw Error('Choose a sign-up action.');
   return {};
 }
 const runningAction = () => (session.actions || []).find((a) => a.key === session.activeAction) || null;

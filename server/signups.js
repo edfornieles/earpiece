@@ -86,6 +86,18 @@ class Signups {
   }
   // The full sign-up (/signup/) also registers them (registry.js: signed consent, photos, face matching): link the two.
   link(id, { pid, face }) { const s = this.get(id); if (!s) return null; s.pid = pid; s.face = !!face; this.write(); return s; }
+  // Emails to them wait as drafts on their profile until someone on the team presses Send.
+  draftMessage(id, { kind, subject, text }) {
+    const s = this.get(id); if (!s) throw Error('That sign-up no longer exists.');
+    s.messages ||= [];
+    const old = s.messages.find((m) => m.status === 'draft' && m.kind === kind && kind !== 'custom');   // one waiting draft of each kind
+    if (old) Object.assign(old, { subject: clean(subject, 200), text: clean(text, 6000), createdAt: this.iso() });
+    else s.messages.push({ id: crypto.randomBytes(5).toString('hex'), kind, subject: clean(subject, 200), text: clean(text, 6000), status: 'draft', createdAt: this.iso() });
+    this.write(); return old || s.messages.at(-1);
+  }
+  message(id, mid) { const m = this.get(id)?.messages?.find((x) => x.id === mid); if (!m) throw Error('That message is no longer there.'); return m; }
+  setMessage(id, mid, patch) { const m = this.message(id, mid); Object.assign(m, patch); if (patch.subject != null) m.subject = clean(patch.subject, 200); if (patch.text != null) m.text = clean(patch.text, 6000); this.write(); return m; }
+  discardMessage(id, mid) { const s = this.get(id); this.message(id, mid); s.messages = s.messages.filter((m) => m.id !== mid); this.write(); }
   markInvited(id) { const s = this.get(id); if (s) { s.invitedAt = this.iso(); this.write(); } return s; }
   list() { return this.data.signups.filter((s) => !s.removed).sort((a, b) => b.createdAt.localeCompare(a.createdAt)); }
 
@@ -130,8 +142,9 @@ class Signups {
   }
   // ---- when people are free, and asking them ----
   // The sessions they say they could come to (from the sign-up, or changed later from their link).
-  setFree(id, slotIds) {
+  setFree(id, slotIds, note) {
     const s = this.get(id); if (!s) throw Error('That sign-up no longer exists.');
+    if (typeof note === 'string') s.availability = clean(note, 1000);   // anything else about when they can come, in their words
     s.free = [...new Set((Array.isArray(slotIds) ? slotIds : []).map(String))].filter((x) => this.slot(x)).slice(0, 300);
     s.freeAt = this.iso(); this.write(); return s;
   }
@@ -170,7 +183,7 @@ class Signups {
   // What the person's own booking page may see: their own details, and open times with places left (never other people).
   publicView(s) {
     const mine = s.booking && this.slot(s.booking.slot), asked = s.offer && this.slot(s.offer.slot);
-    return { name: s.name, page: this.page(), booking: mine ? { ...pickSlot(mine) } : null, offer: asked ? { ...pickSlot(asked) } : null, free: s.free || [],
+    return { name: s.name, note: s.availability || '', page: this.page(), booking: mine ? { ...pickSlot(mine) } : null, offer: asked ? { ...pickSlot(asked) } : null, free: s.free || [],
       slots: this.slots().filter((x) => !x.closed || x.id === s.booking?.slot).map((x) => ({ ...pickSlot(x), left: Math.max(0, x.places - x.held), mine: x.id === s.booking?.slot })) };
   }
 }
@@ -191,6 +204,9 @@ const emails = {
     text: `Hi ${s.name},\n\nThe sessions for Mother are on the schedule. Tell us which ones you could come to here, and we will email you to check one with you:\n${link}\n\n${slots.length ? 'Sessions:\n' + summarise(slots) + '\n\n' : ''}${page.where ? 'Where: ' + page.where + '\n\n' : ''}The links are just for you.\n${talkLine(link)}\nMother\n` }),
   offer: (s, page, link, x) => ({ subject: `${page.title}: are you free on ${dayName(x.date)}?`,
     text: `Hi ${s.name},\n\nYou said you might be free for this session of Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nWe would love you to come. Please confirm you can make it, or let us know you can't, here:\n${link}\n\nOnce you confirm, you can add it to your calendar from the same page.\n${talkLine(link)}\nMother\n` }),
+  reminder: (s, page, link, x) => ({ subject: `${page.title}: see you on ${dayName(x.date)} at ${x.start}`,
+    text: `Hi ${s.name},\n\nA reminder that you are taking part in Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nPlease arrive a few minutes early. If you can no longer come, let us know here:\n${link}\n${talkLine(link)}\nMother\n` }),
+  custom: (s, page, link) => ({ subject: `${page.title}`, text: `Hi ${s.name},\n\n\n\nYour page for sessions and availability:\n${link}\n${talkLine(link)}\nMother\n` }),
   booked: (s, page, link, x) => ({ subject: `${page.title}: you are booked for ${dayName(x.date)} at ${x.start}`,
     text: `Hi ${s.name},\n\nYou are booked to take part in Mother:\n${when(x)}${x.note ? ' (' + x.note + ')' : ''}\n${page.where ? '\nWhere: ' + page.where + '\n' : ''}\nPlease arrive a few minutes early.\n\nAdd it to your calendar, or let us know if you can no longer come:\n${link}\n${talkLine(link)}\nMother\n` }),
 };

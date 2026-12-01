@@ -153,17 +153,11 @@ async function fillPerson(o, x) {
   talk.innerHTML = convs.length ? convs.map((c, i) => `<div class="conv"><div class="meta">${esc(dt(c.at))} · ${Math.round((c.seconds || 0) / 60)} min${c.finished ? '' : ' · stopped before the end'}</div>
       ${c.transcript.map((l) => `<div class="tl ${l.who}"><b>${l.who === 'mother' ? 'Mother' : l.who === 'page' ? 'On screen' : esc(x.name.split(' ')[0])}</b> ${esc(l.text)}</div>`).join('') || '<span class="meta">Nothing was said.</span>'}</div>`).join('')
     : '<span class="meta">They have not talked with Mother yet.</span>';
-  const t = r?.profile, lk = r?.lookup;
-  const lkHtml = !lk?.asked ? '' : `<div class="lookup"><b class="meta">Public work (they asked to be looked up)</b>${
-    lk.status === 'confirmed' ? `<ul>${lk.confirmed.items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul><div class="meta">Confirmed by them ${esc(dt(lk.confirmed.at))}. Mother may draw on this.</div>`
-    : lk.status === 'ready' ? `<div class="meta">Found ${lk.found?.items?.length || 0} things; waiting for them to confirm. Not used yet.</div>`
-    : lk.status === 'searching' ? '<div class="meta">Searching…</div>'
-    : lk.status === 'rejected' ? `<div class="meta">${lk.rejected === 'not me' ? 'They said the search found someone else.' : 'They asked us not to use it.'} Nothing is used.</div>`
-    : lk.status === 'none' ? '<div class="meta">Nothing found that was certainly them.</div>' : `<div class="meta">The search failed${lk.error ? ': ' + esc(lk.error) : ''}.</div>`}</div>`;
-  if (!t) { prof.innerHTML = lkHtml + (convs.length ? '<span class="meta">They have talked with Mother; the summary is still being written. Reopen in a minute.</span>' : '<span class="meta">No profile yet: they have not talked with Mother.</span>'); return; }
+  const t = r?.profile;
+  if (!t) { prof.innerHTML = convs.length ? '<span class="meta">They have talked with Mother; the summary is still being written. Reopen in a minute.</span>' : '<span class="meta">No profile yet: they have not talked with Mother.</span>'; return; }
   prof.innerHTML = `<h3>About ${esc(t.preferredName || x.name)}</h3><p class="sumtext">${esc(t.summary || t.sketch || '')}</p>
     ${t.care?.checkInMore ? `<p class="carenote">Check in with them more often${t.care.why ? ': ' + esc(t.care.why) : ''}.</p>` : ''}
-    ${profileHtml(t, x.pid, true)}${lkHtml}`;
+    ${profileHtml(t, x.pid, true)}`;
 }
 function openPerson(pid) { openPid = pid; render(); }
 function closePerson() { openPid = null; render(); }

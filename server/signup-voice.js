@@ -295,7 +295,7 @@ function profileText(sum, { personal = sum?.useInPerformance === 'yes' } = {}) {
 
 // What Mother must respect in every later performance with this person, as a line for its instructions (or '').
 // safety: their limits checklist ({ limits: { id: yes|ask|no }, allergies }); summary: from the conversation.
-function rulesFor(summary, safety, lookup) {
+function rulesFor(summary, safety) {
   const lim = safety?.limits || {}, label = (v) => LIMITS.filter((x) => lim[x.id] === v).map((x) => x.label.toLowerCase());
   const no = label('no'), ask = label('ask'), b = (summary?.boundaries || []).filter(Boolean), a = (summary?.access || []).filter(Boolean);
   const profile = profileText(summary);
@@ -306,8 +306,7 @@ function rulesFor(summary, safety, lookup) {
     a.length && `Access needs they told us: ${a.join('; ')}.`,
     summary?.preferredName && `They asked to be called ${summary.preferredName}.`,
     'If they say "cut", stop at once, for them and for anyone with them. If they say "break", go gentler or move on. They may make the OK hand sign to others to show, without words, that what is happening is fine with them.',
-    profile && `From their sign-up conversation${summary?.useInPerformance === 'yes' ? ' (they agreed Mother may draw on it)' : ''}: ${profile}`,
-    lookup?.confirmed?.items?.length && `Their public work (they asked us to look them up and confirmed this; Mother may draw on it): ${lookup.confirmed.items.join(' ')}`].filter(Boolean).join(' ');
+    profile && `From their sign-up conversation${summary?.useInPerformance === 'yes' ? ' (they agreed Mother may draw on it)' : ''}: ${profile}`].filter(Boolean).join(' ');
 }
 
 module.exports = { SignupVoice, rulesFor, profileText, FUNCTIONS, PARTS, PRINCIPLES, LIMITS };

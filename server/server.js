@@ -472,11 +472,12 @@ async function signupPage(req, res, u, p) {
     }
     if (p === '/signup/api/explain') {   // Mother's voice explaining one safety principle (a WAV, made once and kept)
       const f = await signupExplain.audio(String(u.searchParams.get('id') || ''));
-      res.writeHead(200, { 'content-type': f.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav', 'content-length': fs.statSync(f).size, 'cache-control': 'public, max-age=86400' });
+      // a versioned address (…&v=) never changes, so browsers may keep it; without one, always ask again
+      res.writeHead(200, { 'content-type': f.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav', 'content-length': fs.statSync(f).size, 'cache-control': u.searchParams.get('v') === signupExplain.version(String(u.searchParams.get('id') || '')) ? 'public, max-age=31536000, immutable' : 'no-cache' });
       return fs.createReadStream(f).pipe(res);
     }
     if (p === '/signup/api/info') { const c = registry.consent(), today = new Date().toISOString().slice(0, 10); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available(),
-      principles: PRINCIPLES, limits: LIMITS, explain: !!process.env.GEMINI_API_KEY,
+      principles: PRINCIPLES, limits: LIMITS, explain: process.env.GEMINI_API_KEY ? Object.fromEntries(PRINCIPLES.map((x) => [x.id, signupExplain.version(x.id)])) : null,
       slots: signups.slots().filter((x) => !x.closed && x.date >= today).map((x) => ({ id: x.id, date: x.date, start: x.start, minutes: x.minutes, note: x.note || '', left: Math.max(0, x.places - x.held) })) }); }
     if (p === '/signup/api/me') {   // coming back with their link: who they are and whether they have talked with Mother
       const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid. Please sign up again.' }, 404);

@@ -451,7 +451,7 @@ function nextExplain() {
   $('explain-all').textContent = id && $('explain-all').dataset.all ? '■ Stop' : '▶ Explain it to me';
   if (!id) { delete $('explain-all').dataset.all; $('explain-all').textContent = '▶ Explain it to me'; return; }
   const el = $('pr-' + id); el?.classList.add('now'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  voice.src = '/signup/api/explain?id=' + encodeURIComponent(id);
+  voice.src = '/signup/api/explain?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(info.explain?.[id] || Date.now());   // the version: a changed recording is always fetched fresh
   voice.play().catch(() => { $('e-safety').textContent = 'The explanation could not play. Please read it instead.'; stopExplain(); });
 }
 function stopExplain() { queue = []; voice.pause(); playing = null; delete $('explain-all').dataset.all; nextExplain(); }

@@ -13,6 +13,8 @@ const EXPLAIN = {
   debrief: 'Debrief. After you take part, you\'ll talk with the team about how it was. Sometimes these things land later, a day or a week after. So you can get in touch with us any time, about anything.',
   responsible: 'And last: you are responsible for yourself. You know yourself better than anyone. We\'ll do our very best to look after you, but only you can feel how something is, from the inside. So if anything doesn\'t feel right, we would really like you to tell us. Saying so is always welcome.',
 };
+// A little faster than the voice speaks naturally (pitch unchanged). Speed is set here, never in words to the voice: it reads them out.
+const TEMPO = Number(process.env.SIGNUP_EXPLAIN_TEMPO || 1.15);
 const MODELS = () => [process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts', 'gemini-2.5-flash-preview-tts', 'gemini-3.1-flash-tts-preview'];
 
 function wav(pcm, rate = 24000) {
@@ -29,7 +31,8 @@ class SignupExplain {
     this.making = new Map();
   }
   voice() { return process.env.GEMINI_SIGNUP_VOICE || process.env.GEMINI_LIVE_VOICE || 'Kore'; }
-  file(id) { return path.join(this.dir, `${id}-${crypto.createHash('sha256').update('v2|' + this.voice() + EXPLAIN[id]).digest('hex').slice(0, 10)}.mp3`); }
+  version(id) { return crypto.createHash('sha256').update(`v3|${TEMPO}|` + this.voice() + EXPLAIN[id]).digest('hex').slice(0, 10); }   // changes whenever the words or speed change
+  file(id) { return path.join(this.dir, `${id}-${this.version(id)}.mp3`); }
   // The WAV for one principle: from the cache, or made now (several people asking at once share one request).
   async audio(id) {
     if (!EXPLAIN[id]) throw Error('No such principle.');
@@ -58,7 +61,7 @@ class SignupExplain {
         const w = f.replace(/\.mp3$/, '.wav');
         fs.writeFileSync(w, wav(Buffer.from(part.inlineData.data, 'base64'), rate));
         // small enough for mobile data (about a tenth of the WAV); the WAV is used if ffmpeg is missing
-        const r2 = require('child_process').spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', w, '-ac', '1', '-b:a', '64k', f + '.tmp.mp3']);
+        const r2 = require('child_process').spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-i', w, '-ac', '1', '-filter:a', `atempo=${TEMPO}`, '-b:a', '64k', f + '.tmp.mp3']);
         if (r2.status === 0) { fs.renameSync(f + '.tmp.mp3', f); fs.rmSync(w, { force: true }); } else return w;
         this.log('signup_explain_made', { principle: id, model });
         return f;
@@ -70,4 +73,4 @@ class SignupExplain {
   async prepare() { for (const id of Object.keys(EXPLAIN)) { try { await this.audio(id); } catch (e) { this.log('signup_explain_failed', { principle: id, error: e.message }); } } }
 }
 
-module.exports = { SignupExplain, EXPLAIN };
+module.exports = { SignupExplain, EXPLAIN, TEMPO };

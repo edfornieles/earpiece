@@ -1,114 +1,356 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Take part — Mother</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Take part — Mother</title>
 <style>
-  :root { --bg:#f6f5f2; --card:#fff; --fg:#1d1d1b; --dim:#6d6a63; --line:#dedbd3; --accent:#1d1d1b; --bad:#a2522a; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#121211; --card:#1b1b1a; --fg:#ecebe7; --dim:#9c998f; --line:#34332f; --accent:#ecebe7; --bad:#e08a5f; } }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif; }
-  main { max-width:620px; margin:0 auto; padding:40px 16px 80px; }
-  h1 { font-size:30px; font-weight:600; letter-spacing:-.01em; margin:0 0 12px; }
-  h2 { font-size:18px; font-weight:600; margin:0 0 4px; }
-  .intro { color:var(--dim); margin:0 0 28px; white-space:pre-line; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin:0 0 16px; }
-  label { display:block; font-size:14px; margin:14px 0 6px; } label small, .hint { color:var(--dim); font-size:13px; }
-  input[type=text], input[type=email], input[type=tel], textarea { width:100%; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
-  textarea { min-height:80px; resize:vertical; }
-  input:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
-  .checks { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
-  .checks label { display:flex; align-items:center; gap:8px; margin:0; padding:8px 12px; border:1px solid var(--line); border-radius:20px; cursor:pointer; font-size:14px; }
-  .checks input { margin:0; accent-color:var(--accent); }
-  .checks label:has(input:checked) { border-color:var(--accent); }
-  .agree label { display:flex; gap:10px; align-items:flex-start; margin:12px 0 0; font-size:15px; cursor:pointer; } .agree input { margin:4px 0 0; width:18px; height:18px; accent-color:var(--accent); flex:0 0 auto; }
-  .consent { max-height:320px; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px 14px; font-size:14px; margin-top:10px; }
-  .consent h3 { font-size:15px; margin:14px 0 4px; } .consent p, .consent ul { margin:8px 0; } .consent ul { padding-left:20px; }
-  button { font:inherit; font-weight:600; background:var(--accent); color:var(--bg); border:0; border-radius:10px; padding:14px 22px; cursor:pointer; width:100%; margin-top:6px; }
-  button:disabled { opacity:.5; cursor:default; }
-  .err { color:var(--bad); margin:12px 0 0; min-height:1em; }
-  .hp { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
-  .done { text-align:center; padding:40px 20px; } .done h1 { margin-bottom:8px; }
-</style><link rel="stylesheet" href="/stendig.css"></head><body class="stendig"><main>
-<div id="form-wrap">
+/* Stendig sheet: Helvetica only, big tight bold type, black hairlines, square corners, no colour but red for errors. */
+:root{--paper:#fff;--ink:#0a0a0a;--dim:#5c5c58;--faint:#a3a39d;--hair:#d9d9d3;--red:#e2231a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;background:var(--paper);color:var(--ink)}
+body{font:17px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:24px max(18px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.top{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:22px}
+.brand{font-weight:700;font-size:22px;letter-spacing:-.045em}
+.count{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:0 0 18px;text-wrap:balance}
+h2{font-size:22px;letter-spacing:-.035em;margin:26px 0 6px;line-height:1.05}
+p{margin:0 0 12px}.dim{color:var(--dim);font-size:15px}
+ol.parts{list-style:none;padding:0;margin:22px 0;border-top:1px solid var(--ink)}
+ol.parts li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:6px;padding:12px 0;border-bottom:1px solid var(--hair)}
+ol.parts b.n{font-size:40px;line-height:.8;letter-spacing:-.07em}
+ol.parts span b{display:block;font-size:17px}ol.parts span{font-size:14px;color:var(--dim)}
+ol.parts span b{color:var(--ink)}
+label.f{display:block;font-size:13px;font-weight:700;margin:20px 0 4px}
+label.f small{font-weight:400;color:var(--dim)}
+input[type=text],input[type=email],input[type=tel]{width:100%;font:inherit;font-size:19px;color:var(--ink);background:transparent;border:0;border-bottom:1px solid var(--ink);border-radius:0;padding:8px 0}
+input:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.check{display:flex;gap:12px;align-items:flex-start;margin:16px 0;font-size:16px;cursor:pointer}
+.check input{width:22px;height:22px;flex:none;margin:1px 0 0;accent-color:var(--ink)}
+.choice{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--ink);margin:18px 0}
+.choice label{padding:14px;cursor:pointer;font-weight:700;display:flex;gap:10px;align-items:flex-start;font-size:16px;position:relative}
+.choice label+label{border-left:1px solid var(--ink)}
+.choice label small{display:block;font-weight:400;font-size:13px;color:inherit;opacity:.75;margin-top:2px}
+.choice input{position:absolute;opacity:0;pointer-events:none}
+.choice label:has(input:checked){background:var(--ink);color:var(--paper)}
+.choice label:has(input:focus-visible){outline:2px solid var(--ink);outline-offset:3px}
+button{font:inherit;font-weight:700;width:100%;padding:16px;border:2px solid var(--ink);border-radius:0;background:var(--ink);color:var(--paper);margin-top:22px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-width:1px;font-weight:400;margin-top:10px}
+button:disabled{opacity:.3;cursor:default}
+.err{color:var(--red);font-weight:700;font-size:15px;margin-top:12px;min-height:1px}
+.consent{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);max-height:50vh;overflow-y:auto;font-size:15px;line-height:1.5;padding:2px 0;-webkit-overflow-scrolling:touch}
+.consent h3{font-size:17px;letter-spacing:-.02em;margin:16px 0 6px}.consent ul{padding-left:20px;margin:6px 0 10px}.consent p{margin:8px 0}
+.more{color:var(--dim);font-size:13px;margin-top:6px}
+.shot{margin:22px 0;border-top:1px solid var(--ink);padding-top:12px}
+.shot h2{margin-top:0}
+.photo{width:100%;aspect-ratio:4/3;background:#f1f1ec;display:grid;place-items:center;overflow:hidden;color:var(--dim);font-size:15px;text-align:center;padding:16px;margin-top:8px}
+.photo.has{padding:0;background:#000}.photo img{width:100%;height:100%;object-fit:contain;display:block}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+/* the conversation */
+.talk-parts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--ink);margin:18px 0}
+.talk-parts div{padding:10px 10px 12px;font-size:13px;font-weight:700}.talk-parts div+div{border-left:1px solid var(--ink)}
+.talk-parts b{display:block;font-size:34px;line-height:.85;letter-spacing:-.07em;margin-bottom:6px}
+.talk-parts .now{background:var(--ink);color:var(--paper)}.talk-parts .done{color:var(--faint)}
+.state{display:flex;align-items:center;gap:14px;margin:18px 0 6px;min-height:48px}
+.state i{width:44px;height:44px;flex:none;border:2px solid var(--ink);transition:transform .12s}
+.state.speaking i{background:var(--ink)}
+.state.listening i{animation:breathe 1.6s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(.8)}}
+@media (prefers-reduced-motion:reduce){.state.listening i{animation:none}}
+.state b{font-size:24px;letter-spacing:-.04em}
+.captions{border-top:1px solid var(--ink);margin-top:12px;min-height:120px}
+.cap{padding:10px 0;border-bottom:1px solid var(--hair);font-size:17px;line-height:1.35}
+.cap small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin-bottom:2px}
+.cap.you{color:var(--dim)}
+.done-big{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:10px 0 18px}
+.link{font-size:14px;word-break:break-all;border:1px solid var(--hair);padding:10px;margin:8px 0}
+</style></head>
+<body><main>
+<div class="top"><span class="brand">Mother</span><span class="count" id="count"></span></div>
+
+<section class="step" id="s-intro">
   <h1 id="title">Take part</h1>
-  <p class="intro" id="intro"></p>
-  <form id="f" novalidate>
-    <section>
-      <h2>About you</h2>
-      <label for="name">Name</label><input type="text" id="name" autocomplete="name" required maxlength="80">
-      <label for="email">Email</label><input type="email" id="email" autocomplete="email" required maxlength="120">
-      <label for="phone">Phone <small>(optional)</small></label><input type="tel" id="phone" autocomplete="tel" maxlength="40">
-      <label for="pronouns">Pronouns <small>(optional)</small></label><input type="text" id="pronouns" maxlength="40" placeholder="e.g. she/her, they/them">
-    </section>
-    <section>
-      <h2>Your experience</h2>
-      <p class="hint" style="margin:0">Have you done any acting, dance or other performing arts? No experience is needed to take part.</p>
-      <div class="checks" id="kinds"></div>
-      <label>How much experience?</label>
-      <div class="checks" id="levels"></div>
-      <label for="details">Tell us a little more <small>(optional)</small></label><textarea id="details" maxlength="2000" placeholder="Training, groups, productions, anything you like."></textarea>
-    </section>
-    <section>
-      <h2>Practical things</h2>
-      <label for="availability">When are you usually free? <small>(optional)</small></label><textarea id="availability" maxlength="1000" placeholder="e.g. weekday evenings, Saturdays"></textarea>
-      <label for="access">Anything we should know so you can take part comfortably? <small>(optional)</small></label><textarea id="access" maxlength="1000" placeholder="Access needs, hearing, mobility, anything else."></textarea>
-      <label for="heard">How did you hear about this? <small>(optional)</small></label><input type="text" id="heard" maxlength="200">
-      <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
-    </section>
-    <section>
-      <h2>What taking part involves</h2>
-      <p class="hint" style="margin:0">Please read this. On the day you will be asked to sign it again.</p>
-      <div class="consent" id="consent">Loading…</div>
-      <div class="agree">
-        <label><input type="checkbox" id="adult"> I am 18 or over.</label>
-        <label><input type="checkbox" id="agree"> I have read what taking part involves and I agree to it.</label>
-        <label><input type="checkbox" id="contact"> You can email me about the schedule and my booking.</label>
-      </div>
-    </section>
-    <button type="submit" id="go">Sign up</button>
-    <p class="err" id="err" role="alert"></p>
-  </form>
-</div>
-<div class="done" id="done" hidden><h1>Thank you</h1><p id="donetext"></p></div>
-</main><script>
+  <p id="intro"></p>
+  <ol class="parts">
+    <li><b class="n">1</b><span><b>About you</b>Your name and how to reach you.</span></li>
+    <li><b class="n">2</b><span><b>Consent</b>Read what taking part involves, and sign.</span></li>
+    <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice, then a front and two side photos.</span></li>
+    <li id="li-talk"><b class="n">4</b><span><b>Talk with Mother</b>About ten minutes, spoken, through your phone or computer. Headphones and a quiet place are best.</span></li>
+  </ol>
+  <p class="dim">You need to be 18 or over.</p>
+  <button data-go="s-about">Start</button>
+</section>
+
+<section class="step" id="s-about" hidden>
+  <h1>About you</h1>
+  <label class="f" for="name">Your name</label><input type="text" id="name" autocomplete="name" autocapitalize="words" maxlength="80">
+  <label class="f" for="email">Email</label><input type="email" id="email" autocomplete="email" inputmode="email" maxlength="120">
+  <label class="f" for="phone">Phone <small>optional</small></label><input type="tel" id="phone" autocomplete="tel" maxlength="40">
+  <label class="f" for="pronouns">Pronouns <small>optional</small></label><input type="text" id="pronouns" maxlength="40" placeholder="e.g. she/her, they/them">
+  <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
+  <label class="check"><input type="checkbox" id="adult"> I am 18 or over.</label>
+  <label class="check"><input type="checkbox" id="contact"> You can email me about the schedule and my booking.</label>
+  <p class="err" id="e-about" role="alert"></p>
+  <button data-go="s-consent" data-check="about">Next</button>
+</section>
+
+<section class="step" id="s-consent" hidden>
+  <h1>Consent</h1>
+  <div class="consent" id="consent">Loading…</div>
+  <div class="more" id="more">Scroll to read it all</div>
+  <label class="check"><input type="checkbox" id="agree"> I have read this. I agree to take part, to be recorded and filmed, and to these recordings being used as described.</label>
+  <label class="f" for="sig">Type your full name to sign</label><input type="text" id="sig" autocapitalize="words" maxlength="80">
+  <p class="err" id="e-consent" role="alert"></p>
+  <button data-go="s-face" data-check="consent">Next</button>
+  <button class="ghost" data-go="s-about">Back</button>
+</section>
+
+<section class="step" id="s-face" hidden>
+  <h1>Face matching</h1>
+  <p>Cameras film the studio while you take part. With face matching, software compares the footage with your photos, so we can find which footage you are in and Mother can tell people apart.</p>
+  <p class="dim">It uses your face as biometric data. It runs on the studio's own computer and is used only for this project. It is your choice: you can take part either way, and we will match footage by hand.</p>
+  <div class="choice" role="radiogroup" aria-label="Face matching">
+    <label><input type="radio" name="face" value="yes"><span>Yes<small>Use face matching for me</small></span></label>
+    <label><input type="radio" name="face" value="no"><span>No<small>Don't use face matching</small></span></label>
+  </div>
+  <p class="err" id="e-face" role="alert"></p>
+  <button data-go="s-photos" data-check="face">Next</button>
+  <button class="ghost" data-go="s-consent">Back</button>
+</section>
+
+<section class="step" id="s-photos" hidden>
+  <h1>Your photos</h1>
+  <p class="dim" id="photos-why"></p>
+  <div class="shot"><h2>Front</h2><p class="dim">Look straight at the camera, whole face visible, even light, only you in the picture.</p>
+    <div class="photo" id="photo-front">No photo yet</div><input type="file" id="cam-front" accept="image/*" capture="user" hidden><button type="button" id="take-front">Take front photo</button></div>
+  <div class="shot"><h2>Left side <small class="dim">optional</small></h2><p class="dim">Turn so the camera sees the left side of your face. Ask someone to help if you can.</p>
+    <div class="photo" id="photo-left">No photo yet</div><input type="file" id="cam-left" accept="image/*" capture="user" hidden><button type="button" class="ghost" id="take-left">Take left side photo</button></div>
+  <div class="shot"><h2>Right side <small class="dim">optional</small></h2><p class="dim">And the right side.</p>
+    <div class="photo" id="photo-right">No photo yet</div><input type="file" id="cam-right" accept="image/*" capture="user" hidden><button type="button" class="ghost" id="take-right">Take right side photo</button></div>
+  <p class="err" id="e-photos" role="alert"></p>
+  <button id="submit" disabled>Sign up</button>
+  <button class="ghost" data-go="s-face">Back</button>
+</section>
+
+<section class="step" id="s-talk" hidden>
+  <h1>Talk with Mother</h1>
+  <div id="talk-before">
+    <p>Mother is the voice you will hear in the earpiece. Before the day, she would like to meet you: who you are, what the project is, and how to keep you safe and comfortable.</p>
+    <p class="dim">About ten minutes. Use headphones if you can, somewhere quiet. Just talk; you can pass on any question, and you can stop at any time. Your browser will ask to use your microphone. The conversation is recorded and kept with your sign-up.</p>
+    <button id="talk-start">Start talking</button>
+    <button class="ghost" id="talk-later">Talk later</button>
+  </div>
+  <div id="talk-live" hidden>
+    <div class="talk-parts" id="talk-parts"><div data-part="you"><b>1</b>You</div><div data-part="project"><b>2</b>The project</div><div data-part="safety"><b>3</b>Safety</div></div>
+    <div class="state" id="state"><i></i><b id="state-text">Connecting…</b></div>
+    <div class="captions" id="captions" aria-live="polite"></div>
+    <button class="ghost" id="talk-end">End the conversation</button>
+  </div>
+  <p class="err" id="e-talk" role="alert"></p>
+</section>
+
+<section class="step" id="s-done" hidden>
+  <div class="done-big" id="done-title">Thank you</div>
+  <p id="done-text"></p>
+  <div id="done-later" hidden><p class="dim">Keep this link to come back and talk with Mother:</p><div class="link" id="done-link"></div></div>
+</section>
+</main>
+<script src="/signup/audio.js"></script>
+<script>
+(() => {
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// The consent text is simple Markdown: headings, paragraphs, lists and **bold**.
-function md(text) {
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-  const out = []; let list = null;
-  for (const raw of String(text).split('\n')) {
-    const l = raw.trim();
-    if (/^[-*] /.test(l)) { if (!list) { list = []; } list.push(`<li>${inline(l.slice(2))}</li>`); continue; }
-    if (list) { out.push(`<ul>${list.join('')}</ul>`); list = null; }
-    if (!l) continue;
-    if (/^#{1,6} /.test(l)) out.push(`<h3>${inline(l.replace(/^#+ /, ''))}</h3>`); else out.push(`<p>${inline(l)}</p>`);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const store = (() => { try { sessionStorage.setItem('_', '1'); return sessionStorage; } catch { return { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} }; } })();
+let info = null, token = new URLSearchParams(location.search).get('t') || null;
+const photos = {};
+const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-talk', 's-done'];
+
+function show(id) {
+  for (const s of STEPS) $(s).hidden = s !== id;
+  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-talk': 4 }[id];
+  $('count').textContent = n ? `${n} of ${info?.voice === false ? 3 : 4}` : '';
+  scrollTo(0, 0);
+  if (!token && id !== 's-done') store.setItem('step', id);
+}
+const face = () => document.querySelector('input[name=face]:checked')?.value;
+function check(what) {
+  if (what === 'about') {
+    if ($('name').value.trim().length < 2) return 'Please give your name.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('email').value.trim())) return 'Please give a valid email address.';
+    if (!$('adult').checked) return 'You need to be 18 or over to take part.';
+    if (!$('contact').checked) return 'We need to be able to email you the schedule.';
+    if (!$('sig').value) $('sig').value = $('name').value.trim();
   }
-  if (list) out.push(`<ul>${list.join('')}</ul>`);
+  if (what === 'consent') {
+    if (!$('agree').checked) return 'Please tick to agree.';
+    if ($('sig').value.trim().length < 2) return 'Please type your full name to sign.';
+  }
+  if (what === 'face') {
+    if (!face()) return 'Please choose yes or no.';
+    $('photos-why').textContent = face() === 'yes'
+      ? 'The front photo is how the studio recognises you on the day. The side photos help face matching work.'
+      : 'The front photo is how the studio recognises you on the day. The side photos are optional.';
+  }
+  return '';
+}
+document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
+  const what = b.dataset.check, err = what ? check(what) : '';
+  if (what) $('e-' + what).textContent = err;
+  if (!err) show(b.dataset.go);
+});
+// keep what they typed if the page reloads (some phones reload after taking a photo)
+for (const id of ['name', 'email', 'phone', 'pronouns', 'sig']) { $(id).value = store.getItem(id) || ''; $(id).oninput = () => store.setItem(id, $(id).value); }
+for (const id of ['adult', 'contact', 'agree']) { $(id).checked = store.getItem(id) === '1'; $(id).onchange = () => store.setItem(id, $(id).checked ? '1' : ''); }
+document.querySelectorAll('input[name=face]').forEach((r) => { r.checked = store.getItem('face') === r.value; r.onchange = () => store.setItem('face', r.value); });
+
+// photos: resized and re-encoded (which also removes location and other metadata)
+function setPhoto(angle, url) {
+  if (!/^data:image\/jpeg;base64,/.test(url)) return;
+  photos[angle] = url;
+  const box = $('photo-' + angle), img = new Image(); img.src = url; img.alt = angle + ' photo';
+  box.replaceChildren(img); box.classList.add('has');
+  $('take-' + angle).textContent = 'Retake ' + (angle === 'front' ? 'front' : angle + ' side') + ' photo';
+  $('submit').disabled = !photos.front;
+  try { store.setItem('photo-' + angle, url); } catch {}
+}
+for (const angle of ['front', 'left', 'right']) {
+  $('take-' + angle).onclick = () => $('cam-' + angle).click();
+  $('cam-' + angle).onchange = () => {
+    const input = $('cam-' + angle), f = input.files[0]; if (!f) return;
+    $('e-photos').textContent = '';
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); setPhoto(angle, c.toDataURL('image/jpeg', .86));
+      URL.revokeObjectURL(url); input.value = '';
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); input.value = ''; $('e-photos').textContent = 'That photo could not be opened. Please try again.'; };
+    img.src = url;
+  };
+  const saved = store.getItem('photo-' + angle); if (saved) setPhoto(angle, saved);
+}
+
+function markdown(src) {
+  const inline = (x) => esc(x).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const out = []; let list = false;
+  for (const line of src.split('\n')) {
+    let m;
+    if ((m = line.match(/^- (.*)/))) { if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${inline(m[1])}</li>`); continue; }
+    if (list) { out.push('</ul>'); list = false; }
+    if ((m = line.match(/^#{1,3} (.*)/))) out.push(`<h3>${inline(m[1])}</h3>`);
+    else if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  if (list) out.push('</ul>');
   return out.join('');
 }
-let info = null;
-fetch('/signup-api/info').then((r) => r.json()).then((d) => {
-  info = d;
-  document.title = d.page.title; $('title').textContent = d.page.title; $('intro').textContent = d.page.intro + (d.page.where ? '\n\nWhere: ' + d.page.where : '');
-  $('kinds').innerHTML = d.experience.map((k) => `<label><input type="checkbox" name="kind" value="${esc(k)}"> ${esc(k)}</label>`).join('');
-  $('levels').innerHTML = d.levels.map((k, i) => `<label><input type="radio" name="level" value="${esc(k)}"${i ? '' : ' checked'}> ${esc(k)}</label>`).join('');
-  $('consent').innerHTML = md(d.consent);
-}).catch(() => { $('consent').textContent = 'Could not load. Please reload the page.'; });
+$('consent').onscroll = () => { const c = $('consent'); if (c.scrollTop + c.clientHeight > c.scrollHeight - 30) $('more').style.visibility = 'hidden'; };
 
-$('f').onsubmit = async (e) => {
-  e.preventDefault(); $('err').textContent = '';
-  const body = {
-    name: $('name').value, email: $('email').value, phone: $('phone').value, pronouns: $('pronouns').value,
-    experience: { kinds: [...document.querySelectorAll('input[name=kind]:checked')].map((x) => x.value), level: document.querySelector('input[name=level]:checked')?.value, details: $('details').value },
-    availability: $('availability').value, access: $('access').value, heard: $('heard').value, website: $('website').value,
-    adult: $('adult').checked, agree: $('agree').checked, contact: $('contact').checked, version: info?.version,
-  };
-  $('go').disabled = true;
+$('submit').onclick = async () => {
+  for (const [w, step] of [['about', 's-about'], ['consent', 's-consent'], ['face', 's-face']]) { const e = check(w); if (e) { show(step); $('e-' + w).textContent = e; return; } }
+  const b = $('submit'); b.disabled = true; b.textContent = 'Signing up…'; $('e-photos').textContent = '';
   try {
-    const r = await fetch('/signup-api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch('/signup/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: $('pronouns').value.trim(), website: $('website').value,
+      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos, version: info?.version }) });
     const d = await r.json();
-    if (!r.ok) throw Error(d.error || 'Something went wrong. Please try again.');
-    $('form-wrap').hidden = true; $('done').hidden = false;
-    $('donetext').textContent = `You are signed up, ${d.name}. We will email you the schedule so you can choose a time.` + (d.mail ? ' Look out for a confirmation email now (check your spam folder too).' : '');
-    window.scrollTo(0, 0);
-  } catch (err) { $('err').textContent = err.message; $('go').disabled = false; }
+    if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
+    token = d.token; store.clear();
+    history.replaceState(null, '', '/signup/?t=' + encodeURIComponent(token));
+    if (d.voice) show('s-talk'); else done(`You're signed up, ${d.name}. We'll email you the schedule so you can choose a time.`);
+  } catch (err) { $('e-photos').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
 };
-</script></body></html>
+function done(text, later) {
+  $('done-text').textContent = text;
+  $('done-later').hidden = !later; if (later) $('done-link').textContent = location.href;
+  show('s-done');
+}
+
+// ---------- the conversation ----------
+let ctx = null, mic = null, player = null, ws = null, endAt = 0, finished = false, talking = false, joined = false;
+function setState(kind, text) { $('state').className = 'state ' + kind; $('state-text').textContent = text; }
+function caption(who, text) {
+  const d = document.createElement('div'); d.className = 'cap ' + who;
+  d.innerHTML = `<small>${who === 'you' ? 'You' : 'Mother'}</small>${esc(text)}`;
+  $('captions').prepend(d);
+  while ($('captions').children.length > 6) $('captions').lastChild.remove();
+}
+function part(p) {
+  const i = ['you', 'project', 'safety'].indexOf(p);
+  $('talk-parts').querySelectorAll('[data-part]').forEach((el, k) => el.className = k === i ? 'now' : k < i ? 'done' : '');
+}
+function backToStart(button, message) {
+  $('talk-live').hidden = true; $('talk-before').hidden = false;
+  $('talk-start').disabled = false; $('talk-start').textContent = button;
+  if (message) $('e-talk').textContent = message;
+}
+async function startTalk() {
+  $('e-talk').textContent = ''; $('talk-start').disabled = true; finished = false; joined = false; endAt = 0;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.audioWorklet.addModule('/signup/worklets.js');
+    mic = await openMic(ctx);
+    player = makePlayer(ctx, ctx.destination, { target: 0.12, max: 120 });   // Mother arrives faster than real time: keep all of it
+    await ctx.resume();
+  } catch (err) {
+    $('talk-start').disabled = false;
+    $('e-talk').textContent = /denied|allowed|ermission/i.test(err.message + err.name) ? 'Mother needs your microphone. Allow it in your browser settings, then try again.' : 'Could not start audio: ' + err.message;
+    return;
+  }
+  $('talk-before').hidden = true; $('talk-live').hidden = false; $('captions').replaceChildren(); part(''); setState('', 'Connecting…');
+  ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/signup/voice?t=' + encodeURIComponent(token));
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => { talking = true; tick(); mic.onChunk((f) => { if (ws.readyState === 1) ws.send(floatToInt16(f).buffer); }); };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== 'string') {   // Mother's voice: 24 kHz 16-bit PCM
+      const pcm = new Int16Array(e.data); player.push(pcm);
+      endAt = Math.max(endAt, ctx.currentTime) + pcm.length / 24000; return;
+    }
+    const m = JSON.parse(e.data);
+    if (m.type === 'ready') { joined = true; setState('listening', 'Mother is joining…'); }
+    if (m.type === 'flush') { player.flush(); endAt = 0; }
+    if (m.type === 'caption') caption(m.who, m.text);
+    if (m.type === 'part') part(m.part);
+    if (m.type === 'finished') finished = true;
+    if (m.type === 'error') $('e-talk').textContent = m.text;
+  };
+  ws.onclose = () => {
+    talking = false;
+    const wait = Math.max(0, (endAt - ctx.currentTime) * 1000) + 300;   // let Mother finish her last words
+    setTimeout(() => {
+      try { mic.stream.getTracks().forEach((t) => t.stop()); ctx.close(); } catch {}
+      if (finished) done('Thank you for talking with Mother. We\'ll email you the schedule so you can choose a time.');
+      else if ($('e-talk').textContent) backToStart('Try again');
+      else backToStart('Talk again', 'The conversation stopped before the end. You can pick it up again.');
+    }, wait);
+  };
+}
+function tick() {
+  if (!talking) return;
+  if (ctx.currentTime < endAt - 0.05) setState('speaking', 'Mother is speaking');
+  else if (joined) setState('listening', 'Listening');
+  requestAnimationFrame(tick);
+}
+$('talk-start').onclick = startTalk;
+$('talk-end').onclick = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'end' })); };
+$('talk-later').onclick = () => done('You\'re signed up. We\'ll email you the schedule. You can talk with Mother any time before the day.', true);
+
+// ---------- start ----------
+fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
+  info = d;
+  $('title').textContent = d.page.title || 'Take part'; $('intro').textContent = d.page.intro + (d.page.where ? ' Where: ' + d.page.where : '');
+  $('consent').innerHTML = markdown(d.consent);
+  if (!d.voice) $('li-talk').hidden = true;
+  if (token) {   // came back with their link
+    const me = await fetch('/signup/api/me?t=' + encodeURIComponent(token)).then((r) => r.json());
+    if (!me.error) {
+      if (me.voice) { show('s-talk'); if (me.finished) $('talk-start').textContent = 'Talk again'; }
+      else done(`You're signed up, ${me.name}.`);
+      return;
+    }
+    token = null; history.replaceState(null, '', '/signup/');
+  }
+  const s = store.getItem('step'); show(STEPS.includes(s) && !['s-talk', 's-done'].includes(s) ? s : 's-intro');
+}).catch(() => { document.querySelector('main').innerHTML = '<h1>This page isn\'t working</h1><p class="dim">Please reload it, or try again later.</p>'; });
+})();
+</script>
+</body></html>

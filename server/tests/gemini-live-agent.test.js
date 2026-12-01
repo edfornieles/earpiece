@@ -68,3 +68,13 @@ test('the newest conversation model is picked when none is named', async () => {
   try { assert.equal(await pickModel('k', fetchFn), 'gemini-3.8-live'); }
   finally { if (saved) process.env.GEMINI_LIVE_MODEL = saved; }
 });
+
+test('a function Mother calls reaches the hook, and its answer goes back to Gemini', t => {
+  const calls = [], sent = [];
+  const agent = new GeminiLiveAgent({ model: 'm', hooks: { call: (name, args) => { calls.push([name, args]); return { ok: true, part: args.part }; }, log() {} } });
+  agent.ws = { readyState: 1, send: b => sent.push(JSON.parse(b)), close() {} }; agent.ready = true;
+  t.after(() => agent.close());
+  agent.onMessage({ toolCall: { functionCalls: [{ id: 'c1', name: 'move_to_part', args: { part: 'safety' } }] } });
+  assert.deepEqual(calls, [['move_to_part', { part: 'safety' }]]);
+  assert.deepEqual(sent[0], { toolResponse: { functionResponses: [{ id: 'c1', name: 'move_to_part', response: { ok: true, part: 'safety' } }] } });
+});

@@ -66,6 +66,15 @@ class Signups {
     this.write(); return s;
   }
   remove(id) { const s = this.get(id); if (!s) throw Error('That sign-up no longer exists.'); this.data.signups = this.data.signups.filter((x) => x !== s); this.write(); return s; }
+  // The spoken sign-up conversation (signup-voice.js): every conversation is listed, and the latest summary is kept.
+  setConversation(id, c) {
+    const s = this.get(id); if (!s) return null;
+    (s.conversations ||= []).push({ at: c.at, seconds: c.seconds, finished: !!c.finished, file: c.file });
+    if (c.summary) s.conversation = { at: c.at, finished: !!c.finished, summary: c.summary };
+    this.write(); return s;
+  }
+  // The full sign-up (/signup/) also registers them (registry.js: signed consent, photos, face matching): link the two.
+  link(id, { pid, face }) { const s = this.get(id); if (!s) return null; s.pid = pid; s.face = !!face; this.write(); return s; }
   markInvited(id) { const s = this.get(id); if (s) { s.invitedAt = this.iso(); this.write(); } return s; }
   list() { return this.data.signups.filter((s) => !s.removed).sort((a, b) => b.createdAt.localeCompare(a.createdAt)); }
 

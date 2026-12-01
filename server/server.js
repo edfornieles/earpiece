@@ -407,7 +407,51 @@ const signupBase = () => String(process.env.SIGNUP_URL || process.env.PUBLIC_URL
 const bookLink = (s) => `${signupBase()}/book?t=${s.token}`;
 const mailOn = () => !!(MAIL.user && MAIL.pass);
 const mailSignup = (s, mail, what) => mailOn() ? mailer.sendMail({ to: s.email, ...mail }, MAIL).then(() => true, (e) => { logWho('signup_mail_failed', { to: s.email, what, error: e.message }); return false; }) : Promise.resolve(false);
+const { SignupVoice, rulesFor } = require('./signup-voice');
+// What people asked for in their sign-up conversation (boundaries, access needs, the name to use): firm rules for
+// Mother whenever they are on a phone. rulesInPlay() covers everyone on a phone right now.
+const signupFor = (pid) => pid ? signups.list().find((x) => x.pid === pid) || null : null;
+const rulesOf = (s) => rulesFor(signupFor(s?.pid)?.conversation?.summary);
+function rulesInPlay() {
+  const lines = [...sessions.values()].filter((s) => s.ws && !s.waiting && s.pid).map((s) => { const r = rulesOf(s); return r && `${s.name || 'Phone ' + s.id} (phone ${s.id}): ${r}`; }).filter(Boolean);
+  return lines.length ? `\n\nWhat participants asked for when they signed up. These are firm rules; never break them:\n${lines.join('\n')}` : '';
+}
+const signupVoice = new SignupVoice({ root: __dirname, signups, registry, log: (type, data) => logWho(type, data) });
 const signupHits = new Map();
+const ipOf = (req) => String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+// The full sign-up at /signup/ (everything it needs lives under /signup/, so one Cloudflare Access rule can open it
+// to the public): consent signed, face matching yes/no, photos; then the spoken conversation (signup-voice.js).
+const SIGNUP_FILES = { '/signup/worklets.js': 'worklets.js', '/signup/audio.js': 'audio.js' };
+async function signupPage(req, res, u, p) {
+  try {
+    if (p === '/signup/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'signup.html')).pipe(res); }
+    if (SIGNUP_FILES[p]) { res.writeHead(200, { 'content-type': p.endsWith('.css') ? 'text/css' : 'text/javascript', 'cache-control': 'no-cache' }); return fs.createReadStream(path.join(PUB, SIGNUP_FILES[p])).pipe(res); }
+    if (p === '/signup/api/info') { const c = registry.consent(); return json(res, { page: signups.page(), consent: c.text, version: c.version, voice: signupVoice.available() }); }
+    if (p === '/signup/api/me') {   // coming back with their link: who they are and whether they have talked with Mother
+      const s = signups.byToken(u.searchParams.get('t')); if (!s) return json(res, { error: 'This link is not valid. Please sign up again.' }, 404);
+      return json(res, { name: s.name, talked: !!s.conversation, finished: !!s.conversation?.finished, voice: signupVoice.available() });
+    }
+    if (p === '/signup/api/submit' && req.method === 'POST') {
+      const ip = ipOf(req), hits = (signupHits.get(ip) || []).filter((t) => Date.now() - t < 3600e3);
+      if (hits.length >= 15) return json(res, { error: 'Too many sign-ups from this connection. Please try again later.' }, 429);
+      let d; try { d = await readBody(req, 13e6); } catch (e) { return json(res, { error: e.message === 'Too large.' ? 'The photos are too large. Please take them again.' : 'Something went wrong. Please try again.' }, 400); }
+      if (d.website) return json(res, { ok: true, name: String(d.name || '') });   // a bot filled the hidden field
+      const signature = String(d.signature || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (signature.length < 2) throw Error('Please type your full name to sign.');
+      if (typeof d.face !== 'boolean') throw Error('Please say whether you agree to face matching.');
+      const photos = decodePhotos(d);
+      const { signup, isNew } = signups.add({ ...d, experience: {} }, registry.consent());
+      const x = registry.add({ name: signup.name, email: signup.email, face: d.face, signature, photos, ip });
+      signups.link(signup.id, { pid: x.pid, face: d.face });
+      hits.push(Date.now()); signupHits.set(ip, hits);
+      logWho('signup', { who: signup.name, again: !isNew, face: d.face, pid: x.pid });
+      toControls({ type: 'registry', list: recentRegs() });
+      if (isNew) mailSignup(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
+      return json(res, { ok: true, name: signup.name, token: signup.token, voice: signupVoice.available() });
+    }
+    res.writeHead(404); return res.end();
+  } catch (e) { return json(res, { error: e.message }, 400); }
+}
 // The public side: open to anyone, even in privacy mode (it shows nothing of the studio). Never lists other people.
 async function signupApi(req, res, u, p) {
   try {
@@ -440,11 +484,11 @@ async function signupApi(req, res, u, p) {
 }
 // The team's side.
 async function signupsView() {
-  const regs = new Set(registry.list.map((r) => String(r.email || '').toLowerCase())), url = signupBase() + '/signup';
+  const regs = new Set(registry.list.map((r) => String(r.email || '').toLowerCase())), url = signupBase() + '/signup/';
   return {
     signups: signups.list().map((s) => { const x = s.booking && signups.slot(s.booking.slot);
       return { id: s.id, name: s.name, email: s.email, phone: s.phone, pronouns: s.pronouns, experience: s.experience, availability: s.availability, access: s.access, heard: s.heard, notes: s.notes,
-        createdAt: s.createdAt, invitedAt: s.invitedAt, booking: x ? { slot: x.id, when: slotWhen(x), by: s.booking.by } : null, cancelledAt: s.cancelledAt || null, registered: regs.has(s.email), link: bookLink(s) }; }),
+        createdAt: s.createdAt, invitedAt: s.invitedAt, booking: x ? { slot: x.id, when: slotWhen(x), by: s.booking.by } : null, cancelledAt: s.cancelledAt || null, registered: regs.has(s.email), link: bookLink(s), face: s.face ?? null, talk: s.conversation || null, talks: (s.conversations || []).length }; }),
     slots: signups.slots().map((x) => ({ ...x, label: slotWhen(x), people: signups.booked(x.id).map((s) => ({ id: s.id, name: s.name })) })),
     page: signups.page(), mail: { configured: mailOn(), from: MAIL.user }, url, qr: await QRCode.toString(url, { type: 'svg', margin: 1 }), experience: EXPERIENCE, levels: LEVELS,
   };
@@ -461,6 +505,7 @@ async function signupsAction(d, who) {
     return { message: `${s.name}: ${slotWhen(x)}${sent ? '. Confirmation emailed.' : ''}` };
   } else if (d.op === 'cancel') { const r = signups.cancel(d.id, by); if (r.was) logWho('booking_cancelled', { who: r.signup.name, by }); }
   else if (d.op === 'notes') signups.update(d.id, { notes: d.notes });
+  else if (d.op === 'resummarise') { const x = signups.get(d.id); if (!x) throw Error('That sign-up no longer exists.'); await signupVoice.resummarise(x); return { message: 'Summarised' }; }
   else if (d.op === 'remove') logWho('signup_removed', { who: signups.remove(d.id).name, by });
   else if (d.op === 'invite') {
     if (!mailOn()) throw Error('Email is not set up yet (Team page). Copy each person\'s booking link instead.');
@@ -784,7 +829,11 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   let p = u.pathname;
   if (p === '/privacy') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return fs.createReadStream(path.join(PUB, 'privacy.html')).pipe(res); }
-  if (p === '/signup' || p === '/book') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, p.slice(1) + '.html')).pipe(res); }
+  // SIGNUP_URL (e.g. https://mother.edfornieles.com): the public sign-up's home. Other addresses send people there.
+  if ((p === '/signup' || p === '/signup/') && process.env.SIGNUP_URL && !process.env.SIGNUP_URL.includes('//' + String(req.headers.host || ''))) { res.writeHead(302, { location: process.env.SIGNUP_URL.replace(/\/+$/, '') + '/signup/' + u.search }); return res.end(); }
+  if (p === '/signup') { res.writeHead(301, { location: '/signup/' + u.search }); return res.end(); }
+  if (p.startsWith('/signup/')) return signupPage(req, res, u, p);
+  if (p === '/book') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, p.slice(1) + '.html')).pipe(res); }
   if (p.startsWith('/signup-api/')) return signupApi(req, res, u, p);
   const who = access.check(req);
   if (who.blocked) { res.writeHead(403, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(access.page(who.blocked, who.email)); }
@@ -1804,7 +1853,7 @@ function endLive(phones, why) {
 }
 function liveInstructions() {
   let brief = ''; try { brief = fs.readFileSync(BRIEF_FILE, 'utf8'); } catch {}
-  return `${brief}\n---${LIVE_RULES}\n\n${roomBriefing()}${protocolsNow()}`;
+  return `${brief}\n---${LIVE_RULES}\n\n${roomBriefing()}${protocolsNow()}${rulesInPlay()}`;
 }
 function startLive(s, { provider = 'openai', instructions = null, opening = null } = {}) {
   const canSpeak = () => !closing && s.ws?.readyState===1 && !s.waiting && !s.hidden &&
@@ -1892,7 +1941,7 @@ function systemPrompt(s) {
   const el = Math.floor((Date.now() - (s.startedAt || Date.now())) / 1000);
   return `${brief}\n\n---\nParticipant's name: ${s.name || 'unknown'}. Time since they started: ${Math.floor(el / 60)}m ${el % 60}s.\n` +
     `Lines in square brackets are stage information from the system, not speech. ` +
-    `Lines marked as the human director are things a person in the control room said to the participant directly; stay consistent with them.\n\n` + roomBriefing() + roomObserver.prompt() + protocolsNow();
+    `Lines marked as the human director are things a person in the control room said to the participant directly; stay consistent with them.\n\n` + roomBriefing() + roomObserver.prompt() + protocolsNow() + (rulesOf(s) ? `\n\nWhat this person asked for when they signed up. Firm rules; never break them: ${rulesOf(s)}` : '');
 }
 
 async function aiTurn(s) {
@@ -2255,7 +2304,7 @@ const scoreRunner = new ScoreRunner({
     let file = ''; try { const dir = path.join(SESSION_DIR, 'looks'); fs.mkdirSync(dir, { recursive: true }); file = `looks/describing-${id}-${clock().replace('.', '_')}.jpg`; fs.writeFileSync(path.join(SESSION_DIR, file), grid?.jpeg || close || ref?.jpeg || Buffer.alloc(0)); } catch {}
     return { images, about: about.join(' '), notes, file };
   },
-  write: (images, system, user, opts) => ai.write(images, system, user, opts),
+  write: (images, system, user, opts) => ai.write(images, system + rulesInPlay(), user, opts),
   speak: (id, text, title) => {
     const s = sessions.get(id); if (!s?.ws) return;
     const turn = ++s.turn, u = ++U;
@@ -2603,7 +2652,14 @@ async function talkStop(owner) {
 }
 
 // ---------- websocket ----------
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ noServer: true, path: '/ws' });
+const signupWss = new WebSocketServer({ noServer: true, maxPayload: 1e6 });
+server.on('upgrade', (req, socket, head) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname === '/ws') return wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  if (u.pathname === '/signup/voice') return signupWss.handleUpgrade(req, socket, head, (ws) => signupVoice.attach(ws, signups.byToken(u.searchParams.get('t'))));
+  socket.destroy();
+});
 // Who is using Mother from outside the studio, for the desk; privacy mode closes all of them at once.
 function remotePeople() {
   return [...wss.clients].filter((c) => c.remote && c.readyState === 1 && controls.has(c)).map((c) => ({ name: c.who?.name || 'Desk link (no login)', email: c.who?.email || '', owner: !!c.owner, since: c.since }));

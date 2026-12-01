@@ -84,15 +84,28 @@ function renderPeople() {
     (!q || `${s.name} ${s.email} ${s.phone} ${expText(s.experience)} ${s.experience?.details || ''} ${s.notes || ''}`.toLowerCase().includes(q)));
   const booked = data.signups.filter((s) => s.booking).length;
   $('count').textContent = `${data.signups.length} signed up · ${booked} booked`;
+  // What they told Mother in the spoken sign-up conversation (summarised); boundaries become firm rules for Mother.
+  const talkHtml = (s) => {
+    const t = s.talk?.summary; if (!s.talk) return s.face != null ? `<dt>Face matching</dt><dd>${s.face ? 'Yes' : 'No'}</dd><dt>Mother</dt><dd class="hint">Hasn't talked with Mother yet.</dd>` : '';
+    const row = (label, v) => v && (!Array.isArray(v) || v.length) ? `<dt>${label}</dt><dd>${esc(Array.isArray(v) ? v.join('\n') : v)}</dd>` : '';
+    return (s.face != null ? `<dt>Face matching</dt><dd>${s.face ? 'Yes' : 'No'}</dd>` : '') +
+      `<dt>Talked with Mother</dt><dd>${new Date(s.talk.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${s.talks} conversation${s.talks === 1 ? '' : 's'}${s.talk.finished ? '' : ' · stopped before the end'}</dd>` +
+      (t ? [row('Follow up', t.followUp), row('Boundaries (firm rules)', t.boundaries), row('Access', t.access), row('Go ahead', t.goAhead), row('Call them', t.preferredName), row('Sketch', t.sketch),
+        row('Feeling today', t.feelingToday), row('Why they signed up', t.whyTheySignedUp), row('Chapter now', t.chapterNow), row('High point', t.highPoint), row('Turning point', t.turningPoint),
+        row('Cares about', t.caresAbout), row('People get wrong', t.peopleGetWrong), row('Instructions', t.instructions), row('Next chapter', t.nextChapter),
+        row('Their questions', t.projectQuestions), row('Understood the project', [t.understanding, t.understandingNotes].filter(Boolean).join(': ')), row('Uneasy about', t.uneasy)].join('')
+        : `<dt>Summary</dt><dd class="hint">Not summarised yet (the transcript is saved). <button class="resum link" data-id="${s.id}">Summarise now</button></dd>`);
+  };
   $('people').innerHTML = rows.map((s) => {
     const st = status(s), pill = st === 'booked' ? `<span class="pill ok">${esc(s.booking.when)}</span>` : st === 'waiting' ? '<span class="pill wait">sent, not booked</span>' : '<span class="pill">not sent yet</span>';
     const e = s.experience || {};
     return `<li data-id="${s.id}"><div class="prow"><input type="checkbox" class="sel" ${sel.has(s.id) ? 'checked' : ''} aria-label="Select ${esc(s.name)}">
-      <span class="who"><b>${esc(s.name)}</b>${s.pronouns ? ` <span class="hint">(${esc(s.pronouns)})</span>` : ''}${pill}${s.registered ? '<span class="pill ok">registered on the day</span>' : ''}<small>${esc(expText(e))} · ${esc(s.email)}</small></span>
+      <span class="who"><b>${esc(s.name)}</b>${s.pronouns ? ` <span class="hint">(${esc(s.pronouns)})</span>` : ''}${pill}${s.registered ? '<span class="pill ok">registered on the day</span>' : ''}${s.talk ? `<span class="pill ${s.talk.summary?.followUp?.length ? 'wait' : 'ok'}">${s.talk.finished ? 'talked with Mother' : 'talk unfinished'}${s.talk.summary?.followUp?.length ? ' · follow up' : ''}</span>` : ''}<small>${esc(expText(e))} · ${esc(s.email)}</small></span>
       <select class="book" aria-label="Booking for ${esc(s.name)}">${slotOptions(s)}</select></div>
       ${open.has(s.id) ? `<dl class="more"><dt>Email</dt><dd>${esc(s.email)}</dd>${s.phone ? `<dt>Phone</dt><dd>${esc(s.phone)}</dd>` : ''}
         <dt>Experience</dt><dd>${esc(expText(e))}${e.details ? '\n' + esc(e.details) : ''}</dd>
         ${s.availability ? `<dt>Free</dt><dd>${esc(s.availability)}</dd>` : ''}${s.access ? `<dt>Access</dt><dd>${esc(s.access)}</dd>` : ''}${s.heard ? `<dt>Heard via</dt><dd>${esc(s.heard)}</dd>` : ''}
+        ${talkHtml(s)}
         <dt>Signed up</dt><dd>${new Date(s.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${s.invitedAt ? ' · schedule sent ' + new Date(s.invitedAt).toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''}${s.cancelledAt && !s.booking ? ' · cancelled a booking' : ''}</dd>
         <dt>Notes</dt><dd><textarea class="notes" placeholder="Private notes for the team">${esc(s.notes || '')}</textarea></dd>
         <div class="acts"><button class="copy">Copy their booking link</button><button class="savenotes">Save notes</button><button class="remove link">Remove</button></div></dl>` : ''}</li>`;
@@ -143,6 +156,7 @@ $('people').addEventListener('click', (e) => {
   if (e.target.closest('.who')) { open.has(id) ? open.delete(id) : open.add(id); renderPeople(); }
   if (e.target.matches('.copy')) navigator.clipboard.writeText(s.link).then(() => toast(`${s.name}'s booking link copied. It is private to them.`));
   if (e.target.matches('.savenotes')) act({ op: 'notes', id, notes: li.querySelector('.notes').value }).then((r) => r && toast('Notes saved'));
+  if (e.target.matches('.resum')) { e.target.disabled = true; e.target.textContent = 'Summarising…'; act({ op: 'resummarise', id }).then((r) => r && toast('Summarised')); }
   if (e.target.matches('.remove') && confirm(`Remove ${s.name}? Their details and booking are deleted.`)) act({ op: 'remove', id });
 });
 $('addslots').onclick = () => act({ op: 'addSlots', date: $('s-date').value, start: $('s-start').value, end: $('s-end').value, minutes: $('s-min').value, places: $('s-places').value, note: $('s-note').value });

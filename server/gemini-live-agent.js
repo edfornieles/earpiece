@@ -49,6 +49,7 @@ class GeminiLiveAgent {
         realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 500, prefixPaddingMs: 300 } },
         contextWindowCompression: { slidingWindow: {} },   // lets a session run past the usual audio limit
         sessionResumption: this.handle ? { handle: this.handle } : {},
+        ...(this.h.functions?.length ? { tools: [{ functionDeclarations: this.h.functions }] } : {}),
       } });
       this.h.log('live_open', { provider: 'gemini', model: this.model, voice: this.voice });
     });
@@ -87,6 +88,14 @@ class GeminiLiveAgent {
     if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.handle = m.sessionResumptionUpdate.newHandle;
     if (m.goAway) { this.h.log('live_goaway', { provider: 'gemini', timeLeft: m.goAway.timeLeft }); return; }
     if (m.usageMetadata) this.h.log('live_usage', { provider: 'gemini', tokens: m.usageMetadata.totalTokenCount });
+    if (m.toolCall?.functionCalls?.length) {   // Mother signalled something (e.g. moving on to the next part)
+      const functionResponses = m.toolCall.functionCalls.map(c => {
+        let response; try { response = this.h.call?.(c.name, c.args || {}) || { ok: true }; } catch (e) { response = { error: e.message }; }
+        return { id: c.id, name: c.name, response };
+      });
+      this.send({ toolResponse: { functionResponses } });
+      return;
+    }
     const c = m.serverContent;
     if (!c) return;
     if (c.inputTranscription?.text) { this.heardText += c.inputTranscription.text; this.userSpeaking = !this.responding; }

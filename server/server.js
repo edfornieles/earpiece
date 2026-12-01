@@ -331,7 +331,7 @@ const whoLabel = (w) => w?.email ? { who: w.name || w.email, email: w.email } : 
 const deskWho = (ws) => whoLabel(ws.who ? { ...ws.who, remote: ws.remote } : { remote: ws.remote });
 // Desk commands worth a line in the log (with who sent them). Text is kept short.
 const DESK_LOGGED = new Set(['talk', 'mode', 'nudge', 'end', 'voice', 'speak', 'instruct', 'mark', 'privacy', 'people', 'endSession', 'startSession',
-  'sessionMeta', 'personSave', 'personDelete', 'arrivalAdd', 'arrivalStart', 'linkRegistration', 'personStart', 'visitStart', 'saveBrief']);
+  'sessionMeta', 'personSave', 'personDelete', 'arrivalAdd', 'arrivalStart', 'linkRegistration', 'personStart', 'visitStart', 'saveBrief', 'safetyClear', 'safetyCut']);
 // Who did what is also kept outside recordings, one file a day in logs/ (not in git), so it survives standby.
 const ACTIVITY_DIR = path.join(__dirname, 'logs');
 // Firefox (desktop, Android and iPhone) gets a page sending people to Chrome. Logged once an hour per person.
@@ -419,7 +419,8 @@ const signupFor = (pid) => pid ? signups.list().find((x) => x.pid === pid) || nu
 const rulesOf = (s) => { const x = signupFor(s?.pid); return x ? rulesFor(x.conversation?.summary, x.safety) : ''; };
 function rulesInPlay() {
   const lines = [...sessions.values()].filter((s) => s.ws && !s.waiting && s.pid).map((s) => { const r = rulesOf(s); return r && `${s.name || 'Phone ' + s.id} (phone ${s.id}): ${r}`; }).filter(Boolean);
-  return lines.length ? `\n\nWhat participants asked for when they signed up. These are firm rules; never break them:\n${lines.join('\n')}` : '';
+  const br = breaksInPlay();
+  return (lines.length ? `\n\nWhat participants asked for when they signed up. These are firm rules; never break them:\n${lines.join('\n')}` : '') + (br ? `\n\nRIGHT NOW: ${br}` : '');
 }
 const signupVoice = new SignupVoice({ root: __dirname, signups, registry, log: (type, data) => logWho(type, data) });
 const signupHits = new Map();
@@ -1747,8 +1748,8 @@ function playSound({ sound, targets = 'all', loop = false }, who) {
   const x = soundLib.get(String(sound || '')); if (!x) throw Error('No such sound.');
   const room = Array.isArray(targets) && targets.includes('room');
   const phones = room ? targets.filter((t) => t !== 'room') : targets;
-  const to = room && !phones.length ? [] : soundTargets(phones);
-  if (!to.length && !room) throw Error('No phone is connected to hear it.');
+  const to = (room && !phones.length ? [] : soundTargets(phones)).filter((x) => !x.cut);   // nothing plays to someone who said cut
+  if (!to.length && !room) throw Error('No phone is connected to hear it (or they said cut).');
   if (room) { roomSpeaker.play({ id: x.id, label: x.name, beep: !!x.builtIn, file: x.builtIn ? null : soundLib.file(x.id), loop }); roomTranscript('sound', `▶ ${x.name}${loop ? ' (looping)' : ''}`); }
   for (const s of to) { s.ws.send(soundMsg(x, loop)); soundsPlaying.start(s.id, x.id, loop, who.who); }
   if (to.length) try { transcriptFile.write(`[${clock()}] #${to.map((s) => s.id).join(',')} SOUND: ▶ ${x.name}${loop ? ' (looping)' : ''}\n`); } catch {}
@@ -1785,7 +1786,7 @@ const toControls = (obj) => {
   if (FOR_MONITORS.has(obj.type)) for (const c of monitors) if (c.readyState === 1) c.send(s);
 };
 const send = (ws, obj) => ws && ws.readyState === 1 && ws.send(JSON.stringify(obj));
-const list = () => [...sessions.values()].filter((s) => s.ws).map((s) => ({ id: s.id, name: s.name, pid: s.pid || null, mode: s.mode, waiting: s.waiting }));
+const list = () => [...sessions.values()].filter((s) => s.ws).map((s) => ({ id: s.id, name: s.name, pid: s.pid || null, mode: s.mode, waiting: s.waiting, cut: s.cut ? { at: s.cut.at, said: s.cut.said } : null }));
 
 // Every line gets timings on the session clock: start/end for things already spoken (participant, the
 // director's own voice); AI-voiced lines get a number u, and play_start / play_end (or ai_cut) events
@@ -1800,7 +1801,7 @@ function transcript(s, who, text, extra = {}) {
   toControls({ type: 'transcript', id: s.id, who, text, t: clock() });
 }
 function state(s) {
-  toControls({ type: 'state', id: s.id, audioReady: !!s.audioReady, mode: s.mode, speaking: s.speaking, thinking: s.thinking, listening: s.vad.speaking, held: s.edHold, hidden: !!s.hidden, voice: voiceOf(s.id), style: styleOf(s.id), headset: s.headset, headsetDropped: !!s.headsetDropped, headsetName: s.headsetName, mic: s.mic || 'phone', earbudMic: !!settings.earbudMic?.[s.id], waiting: s.waiting, name: s.name });
+  toControls({ type: 'state', id: s.id, audioReady: !!s.audioReady, mode: s.mode, speaking: s.speaking, thinking: s.thinking, listening: s.vad.speaking, held: s.edHold, hidden: !!s.hidden, voice: voiceOf(s.id), style: styleOf(s.id), headset: s.headset, headsetDropped: !!s.headsetDropped, headsetName: s.headsetName, mic: s.mic || 'phone', earbudMic: !!settings.earbudMic?.[s.id], waiting: s.waiting, name: s.name, cut: s.cut ? { at: s.cut.at, said: s.cut.said } : null });
 }
 function report(s, err) {
   console.error(`  #${s.id} ${err.message}`);
@@ -1825,6 +1826,52 @@ class Session {
   }
 }
 
+// ---- Safety words (safety-words.js), agreed at sign-up ----
+// cut: everything stops for this person at once, and the score they share with others stops too ("if you hear
+// someone else say cut, stop with them"). Nothing speaks to them again until the desk clears it.
+// break: Mother and the score go gentler with them, or move them on, for the next few minutes.
+const { safetyWord } = require('./safety-words');
+const BREAK_MS = 4 * 60e3;
+function safetyHeard(s, text) {
+  const kind = safetyWord(text); if (!kind) return false;
+  if (kind === 'cut') cutPhone(s, text); else breakPhone(s, text);
+  return true;
+}
+function cutPhone(s, said, by = 'participant') {
+  if (s.cut) return;
+  s.cut = { at: Date.now(), said, by };
+  stopAi(s, 'participant said cut');
+  if (s.live) { s.live.close(); s.live = null; logEvent('live_end', { id: s.id, why: 'cut' }); }
+  const shared = scoreRunner?.runs?.get(s.id), withThem = shared?.phones?.filter((p) => p !== s.id) || [];
+  try { if (shared) scoreRunner.stop(s.id, `${s.name || 'Phone ' + s.id} said cut`); } catch {}
+  for (const p of withThem) { const o = sessions.get(p); if (o) stopAi(o, `phone ${s.id} said cut`); }
+  try { stopSound({ targets: [s.id] }, { who: 'safety: cut' }); } catch {}
+  s.mode = 'off'; s.breakUntil = 0;
+  logWho('safety_cut', { who: s.name || 'Phone ' + s.id, phone: s.id, said, by, with: withThem });
+  toControls({ type: 'safety', kind: 'cut', id: s.id, name: s.name || '', said, with: withThem, at: clock() });
+  state(s);
+  // one calm line, so they know it worked (they may already have taken the earpiece out)
+  setTimeout(() => { if (s.cut && s.ws) speakAs(s, 'Stopped. Everything has stopped. Someone from the team will come to you.', 'safety'); }, 400);
+}
+function breakPhone(s, said) {
+  s.breakUntil = Date.now() + BREAK_MS;
+  stopAi(s, 'participant said break');
+  if (s.live) s.live.event('The participant said "break": go gentler with them, or move them on to something else.');
+  s.history.push({ role: 'user', content: '[The participant said "break". Go gentler, or move on to something else. Do not mention it unless they do.]' });
+  logWho('safety_break', { who: s.name || 'Phone ' + s.id, phone: s.id, said });
+  toControls({ type: 'safety', kind: 'break', id: s.id, name: s.name || '', said, at: clock() });
+  if (s.mode === 'auto' && !scoreRunner?.runs?.has(s.id)) setTimeout(() => aiTurn(s), 300);
+}
+function clearCut(s, who) {
+  if (!s?.cut) return;
+  logWho('safety_cut_cleared', { who: s.name || 'Phone ' + s.id, phone: s.id, afterSeconds: Math.round((Date.now() - s.cut.at) / 1000), by: who });
+  s.cut = null; state(s);
+  toControls({ type: 'safety', kind: 'cleared', id: s.id, name: s.name || '' });
+}
+// For every prompt Mother writes while someone has said break (scores and free play).
+const breaksInPlay = () => [...sessions.values()].filter((s) => s.ws && s.breakUntil > Date.now())
+  .map((s) => `${s.name || 'Phone ' + s.id} (phone ${s.id}) said "break" a moment ago: go gentler with them, or move them on to something else.`).join('\n');
+
 async function heard(s, pcm, when = {}) {
   const visit = s.visitToken, programToken=programRunner?.token(s.id);
   if (s.waiting || !visit) return;
@@ -1834,6 +1881,7 @@ async function heard(s, pcm, when = {}) {
   catch (e) { if (s.visitToken === visit && !s.waiting) report(s, e); return; }
   if (!text || text.replace(/[^a-z]/gi, '').length < 2 || s.waiting || s.visitToken !== visit) return;
   transcript(s, 'participant', text, when);
+  if (safetyHeard(s, text) || s.cut) return;   // "cut" / "break" (safety-words.js); after a cut nothing answers them
   scoreRunner?.heard(s.id, text);   // a group score (Conversation) follows what people say
   s.history.push({ role: 'user', content: `Participant: "${text}"` });
   s.lastActivity = Date.now();
@@ -1945,7 +1993,7 @@ function startLive(s, { provider = 'openai', instructions = null, opening = null
         if(canSpeak())aiTurn(s);
       },
       speechStarted: () => { if (s.speaking) { s.pending = Buffer.alloc(0); s.speaking = false; s.ttsDone = true; s.playT0 = 0; send(s.ws, { type: 'flush' }); logEvent('ai_cut', { id: s.id, why: 'participant talked over (live)', u: s.playU }); state(s); } },
-      heard: (text) => { transcript(s, 'participant', text, { live: true }); s.history.push({ role: 'user', content: `Participant: "${text}"` }); },
+      heard: (text) => { transcript(s, 'participant', text, { live: true }); if (safetyHeard(s, text)) return; s.history.push({ role: 'user', content: `Participant: "${text}"` }); },
       said: (text) => { transcript(s, 'ai', text, { u: s.playU, live: true }); s.history.push({ role: 'assistant', content: text }); },
       playedMs: () => (s.playSent || 0) / RATE * 1000,
       see: async () => {
@@ -1991,6 +2039,7 @@ function systemPrompt(s) {
 }
 
 async function aiTurn(s) {
+  if (s.cut) return;   // they said cut: only the desk can resume
   if (s.live) return;   // Live mode answers by itself
   if (programRunner?.manages(s.id)) return;
   if (s.hidden || s.waiting || s.headsetDropped) return;
@@ -2110,6 +2159,7 @@ function stopAi(s, why, programInternal = false) {
 }
 
 function beginParticipant(s, name, pid, { quiet = false } = {}) {   // quiet: the director's own words open the visit
+  s.cut = null; s.breakUntil = 0;
   if (STANDBY) {   // nobody starts until the session is recording
     send(s.ws, { type: 'reset' });
     toControls({ type: 'error', id: 0, text: `Phone ${s.id}: not recording yet — press Start session first.` });
@@ -2323,7 +2373,7 @@ async function cameraGrid(now = Date.now()) {
 }
 const scoreRunner = new ScoreRunner({
   phones: describingPhones,
-  busy: (id) => { const s = sessions.get(id); return !s || s.speaking || s.thinking || s.edHold || !!s.live || !!programRunner?.manages(id); },
+  busy: (id) => { const s = sessions.get(id); return !s || !!s.cut || s.speaking || s.thinking || s.edHold || !!s.live || !!programRunner?.manages(id); },
   see: async (id) => {
     const v = roomObserver.tracking.view(), now = Date.now();
     const notes = describingNotes(id, v, now), images = [], about = [];
@@ -2352,7 +2402,7 @@ const scoreRunner = new ScoreRunner({
   },
   write: (images, system, user, opts) => ai.write(images, system + rulesInPlay(), user, opts),
   speak: (id, text, title) => {
-    const s = sessions.get(id); if (!s?.ws) return;
+    const s = sessions.get(id); if (!s?.ws || s.cut) return;
     const turn = ++s.turn, u = ++U;
     s.history.push({ role: 'assistant', content: text });
     transcript(s, 'ai', text, { u, ...voiceInfo(s.id), program: title });
@@ -2816,12 +2866,15 @@ wss.on('connection', (ws, req) => {
       if (m.type === 'talk') { logEvent(m.on ? 'talk_start' : 'talk_stop', { target: m.target, as: m.as }); if (m.on) talkStart(m.target, m.as, ws); else talkStop(ws); }
       if (m.type === 'endSession' && !STANDBY) { toControls({ type: 'sessionEnding' }); shutdown(true); }
       if (m.type === 'startSession' && STANDBY) { toControls({ type: 'sessionStarting' }); shutdown('record'); }
-      if (m.type === 'mode' && s) { s.mode = m.mode === 'auto' ? 'auto' : 'off'; if (s.mode === 'off') stopAi(s, 'AI switched off'); s.lastActivity = Date.now(); logEvent('mode', { id: s.id, mode: s.mode }); state(s); toControls({ type: 'participants', list: list() });
+      if (m.type === 'mode' && s && s.cut && m.mode === 'auto') { send(ws, { type: 'error', id: s.id, text: `${s.name || 'Phone ' + s.id} said cut. Clear the cut first (after checking on them).` }); }
+      else if (m.type === 'mode' && s) { s.mode = m.mode === 'auto' ? 'auto' : 'off'; if (s.mode === 'off') stopAi(s, 'AI switched off'); s.lastActivity = Date.now(); logEvent('mode', { id: s.id, mode: s.mode }); state(s); toControls({ type: 'participants', list: list() });
         if (s.mode === 'auto' && s.waiting && s.ws && !STANDBY) beginParticipant(s, '', null); }   // AI on for a waiting phone: start its visit
       if(m.type==='nudge' && s && programRunner.manages(s.id)){try{programRunner.next(s.id);}catch(e){send(ws,{type:'error',id:0,text:e.message});}return;}
       if (m.type === 'nudge' && s?.ws && s.waiting && !STANDBY) beginParticipant(s, '', null);   // starts the visit; Mother opens it
       else if (m.type === 'nudge' && s && !s.waiting) { s.history.push({ role: 'user', content: '[Give the next direction now.]' }); logEvent('nudge', { id: s.id }); if (s.mode !== 'auto') { s.mode = 'auto'; state(s); } aiTurn(s); }
       if (m.type === 'end' && s) endParticipant(s, 'ended by director');
+      if (m.type === 'safetyClear' && s) clearCut(s, deskWho(ws)?.who || 'desk');
+      if (m.type === 'safetyCut' && s) cutPhone(s, '(from the desk)', deskWho(ws)?.who || 'desk');
       if (m.type === 'voice') {   // id 0 = every phone. Any of voice / emotion / pitch / speed.
         const ids = m.id ? [m.id] : Array.from({ length: MAX_PHONES }, (_, i) => i + 1);
         for (const id of ids) {

@@ -196,3 +196,13 @@ body.live-desk .sessmeta .sm-docs { display: flex; flex-direction: column; gap: 
 body.live-desk .sessmeta .sm-docs a { color: var(--fg); }
 @media (max-width: 900px) { body.live-desk .sessmeta .sm-body { grid-template-columns: minmax(0, 1fr); } }
 
+
+/* Safety words: CUT is the one red thing on the desk; BREAK is a black notice */
+#safetybar{position:fixed;top:0;left:0;right:0;z-index:60;display:flex;flex-direction:column}
+#safetybar .sbn{display:flex;gap:12px;align-items:baseline;padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));font-size:15px;font-weight:700;color:#fff}
+#safetybar .sbn b{font-size:22px;letter-spacing:-.03em}
+#safetybar .sbn.cut{background:#e2231a}#safetybar .sbn.break{background:#0a0a0a}
+#safetybar .sbn button{margin-left:auto;background:transparent;color:#fff;border:1px solid #fff;border-radius:0;padding:4px 10px;font-weight:700;cursor:pointer}
+.cutbar{background:#e2231a;color:#fff;padding:10px 12px;margin:-4px 0 10px;font-size:13px;font-weight:700;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.cutbar b{font-size:20px}.cutbar button{background:#fff;color:#e2231a;border:0;border-radius:0;padding:5px 10px;font-weight:700;cursor:pointer}
+.is-cut{outline:3px solid #e2231a;outline-offset:-3px}

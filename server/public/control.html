@@ -334,6 +334,7 @@
   </aside>
 </main>
 <div id="zoom"><img></div>
+<div id="safetybar" aria-live="assertive"></div>
 <div id="toast"></div>
 
 
@@ -437,7 +438,7 @@ let lastList = [];
 function renderGrid(list) {
   lastList = list;
   for (const p of people.values()) p.connected = false;
-  for (const { id, name, pid, mode, waiting } of list) { const p = person(id); Object.assign(p, { name, pid, mode, waiting, connected: true }); }
+  for (const { id, name, pid, mode, waiting, cut } of list) { const p = person(id); Object.assign(p, { name, pid, mode, waiting, cut: cut || null, connected: true }); }
   const grid = $('grid'); grid.innerHTML = ''; $('roster').innerHTML = '';
   for (const b of $('talkpad').querySelectorAll('[data-phone]')) b.remove();
   selectedPhone = Math.min(selectedPhone, MAX) || 1;
@@ -473,7 +474,11 @@ function renderGrid(list) {
         <label class="hint">Speed <input type="range" class="speed" min="0.6" max="1.6" step="0.05"> <span class="sv"></span></label></div>
       </div>
       <div class="log"></div>
+      <button class="quiet cutnow" title="Stop everything for this person at once, as if they said cut">Cut: stop everything for them</button>
       <button class="quiet endp">End participant → ready for next</button>`;
+    el.insertAdjacentHTML('afterbegin', '<div class="cutbar" hidden><b>CUT</b><span class="cutsaid"></span><button class="cutclear">They are okay: clear the cut</button></div>');
+    el.querySelector('.cutclear').onclick = () => { if (confirm(`Clear the cut for ${p.name || 'Phone ' + id}? Only after someone has checked on them. Mother stays off until you switch it on.`)) ws.send(JSON.stringify({ type: 'safetyClear', id })); };
+    el.querySelector('.cutnow').onclick = () => { if (confirm(`Cut ${p.name || 'Phone ' + id}? Everything stops for them at once, and the score they share with others stops too.`)) ws.send(JSON.stringify({ type: 'safetyCut', id })); };
     p.el = el; p.meter = el.querySelector('.meter i'); p.log = el.querySelector('.log'); p.status = el.querySelector('.status');
     paintMicAs();
     el.querySelector('.startvisit').onclick = () => ws.send(JSON.stringify({ type: 'visitStart', phone: id }));
@@ -494,6 +499,21 @@ function renderGrid(list) {
   }
 }
 
+// Safety words heard from a participant: cut stays up until cleared on the tile; break shows for half a minute.
+function safetyNotice(m) {
+  const bar = document.getElementById('safetybar'), key = 'sb-' + m.id;
+  document.getElementById(key)?.remove();
+  if (m.kind === 'cleared') return;
+  const who = m.name || 'Phone ' + m.id, d = document.createElement('div');
+  d.id = key; d.className = 'sbn ' + m.kind;
+  d.innerHTML = m.kind === 'cut'
+    ? `<b>CUT</b> ${esc(who)} (phone ${m.id}) said “${esc(m.said)}”. Everything has stopped for them${m.with?.length ? `, and the score with phone ${m.with.join(', ')} has stopped` : ''}. Go to them. <button>Seen</button>`
+    : `<b>BREAK</b> ${esc(who)} (phone ${m.id}) said “${esc(m.said)}”. Mother is going gentler with them. <button>Seen</button>`;
+  d.querySelector('button').onclick = () => d.remove();
+  bar.prepend(d);
+  if (m.kind === 'break') setTimeout(() => d.remove(), 30000);
+  try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = m.kind === 'cut' ? 880 : 520; g.gain.value = 0.15; o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + (m.kind === 'cut' ? 0.6 : 0.25)); } catch {}
+}
 function paintState(p) {
   if (!p.el) return;
   syncVoice(p.el, p.voice, p.style);
@@ -502,6 +522,9 @@ function paintState(p) {
   rb.style.display = f ? '' : 'none';
   if (f) { rb.textContent = f.release ? 'release ✓' : 'no release yet'; rb.className = 'badge relb ' + (f.release ? 'yes' : 'no'); }
   p.el.querySelector('.endp').style.display = p.waiting ? 'none' : '';
+  const cb = p.el.querySelector('.cutbar'); cb.hidden = !p.cut; p.el.classList.toggle('is-cut', !!p.cut);
+  if (p.cut) cb.querySelector('.cutsaid').textContent = ` They said “${p.cut.said}” at ${new Date(p.cut.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Everything has stopped for them; nothing will speak to them until you clear it.`;
+  p.el.querySelector('.cutnow').style.display = p.waiting || p.cut ? 'none' : '';
   paintNext(p);
   const b = p.el.querySelector('.aimode');
   const scripted=programView && Object.values(programView.assignments || {}).includes(p.id);
@@ -656,7 +679,8 @@ function connect() {
     if (m.type === 'people') { folk = m.list; renderFolk(); for (const p of people.values()) { paintNext(p); paintRoster(p); } renderArrivals(); }
     if (m.type === 'session') renderSession(m);
     if (m.type === 'registry' || m.type === 'people') allRegs = null;   // search reloads the full list next time
-    if (m.type === 'state') { const p = person(m.id); Object.assign(p, { mode: m.mode, waiting: m.waiting, name: m.name, voice: m.voice, style: m.style, st: m }); paintState(p); }
+    if (m.type === 'state') { const p = person(m.id); Object.assign(p, { mode: m.mode, waiting: m.waiting, name: m.name, voice: m.voice, style: m.style, cut: m.cut || null, st: m }); paintState(p); }
+    if (m.type === 'safety') safetyNotice(m);
     if (m.type === 'transcript') appendLine(person(m.id), m);
     if (m.type === 'error') { if (m.id) appendLine(person(m.id), { who: 'error', text: m.text }); else toast('⚠ ' + m.text); }
     if (m.type === 'registry') { regs = m.list; renderArrivals(); }

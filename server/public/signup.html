@@ -103,6 +103,8 @@ button:disabled{opacity:.3;cursor:default}
 .link{font-size:14px;word-break:break-all;border:1px solid var(--hair);padding:10px;margin:8px 0}
 .lookup-area{margin:26px 0 8px;padding:18px;border:1px solid var(--line,rgba(127,127,127,.35))}.lookup-area h2{margin:0 0 8px;font-size:20px}.lookup-area p{font-size:15px}
 .lookup-review{margin:24px 0;padding:18px;border:1px solid var(--line,rgba(127,127,127,.35))}.lookup-review .lk-h{margin:0 0 8px;font-size:20px}.lk-item{margin:10px 0}.lk-item textarea{width:100%;font:inherit;font-size:15px;margin-top:4px}.lk-list{padding-left:18px}.lookup-review button{margin:6px 6px 0 0}
+.microw{display:flex;align-items:center;gap:12px;margin:0 0 10px}.meter{flex:1;max-width:220px;height:8px;border:1px solid var(--ink);position:relative;overflow:hidden}.meter span{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ink);transition:width .08s}
+.mic-hint{margin:8px 0 14px;padding:14px;border:2px solid var(--ink)}.mic-hint p{margin:0 0 10px}
 </style></head>
 <body><main>
 <div class="top"><span class="brand">Mother</span><span class="count" id="count"></span></div>
@@ -219,6 +221,8 @@ button:disabled{opacity:.3;cursor:default}
   <div id="talk-live" hidden>
     <div class="talk-parts two-parts" id="talk-parts"><div data-part="project"><b>1</b>The project</div><div data-part="you"><b>2</b>You</div></div>
     <div class="state" id="state"><i></i><b id="state-text">Connecting…</b></div>
+    <div class="microw"><span class="dim">Your microphone</span><span class="meter"><span id="mic-level"></span></span></div>
+    <div class="mic-hint" id="mic-hint" hidden><p id="mic-hint-text"></p><button class="ghost" id="mic-fix">Restart my microphone</button></div>
     <div class="captions" id="captions" aria-live="polite"></div>
     <button class="ghost" id="talk-end">End the conversation</button>
   </div>
@@ -515,6 +519,7 @@ async function startTalk() {
     mic = await openMic(ctx);
     player = makePlayer(ctx, ctx.destination, { target: 0.12, max: 120 });   // Mother arrives faster than real time: keep all of it
     await ctx.resume();
+    ctx.onstatechange = () => { if (talking) { sendWs({ type: 'micEvent', what: 'audio ' + ctx.state }); if (ctx.state !== 'running' && !document.hidden) micHint('The sound stopped on your phone. Press Restart to carry on.'); } };
   } catch (err) {
     $('talk-start').disabled = false;
     $('e-talk').textContent = /denied|allowed|ermission/i.test(err.message + err.name) ? 'Mother needs your microphone. Allow it in your browser settings, then try again.' : 'Could not start audio: ' + err.message;
@@ -523,7 +528,18 @@ async function startTalk() {
   $('talk-before').hidden = true; $('talk-live').hidden = false; $('captions').replaceChildren(); part(''); setState('', 'Connecting…');
   ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/signup/voice?t=' + encodeURIComponent(token));
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { talking = true; tick(); mic.onChunk((f) => { if (ws.readyState === 1) ws.send(floatToInt16(f).buffer); }); };
+  ws.onopen = () => {
+    talking = true; tick(); heardAt = Date.now(); quietShown = false; micPeak = 0; micLoud = 0;
+    sendWs({ type: 'hello', ua: navigator.userAgent.slice(0, 200), rate: ctx.sampleRate });
+    attachMic(mic);
+    clearInterval(micReport); micReport = setInterval(() => {   // every 3 s: how much sound is reaching Mother (for the studio, if it doesn't work)
+      const tr = mic.stream.getAudioTracks()[0];
+      sendWs({ type: 'mic', peak: Math.round(micPeak * 1000) / 1000, loud: micLoud, ctx: ctx.state, track: tr ? tr.readyState + (tr.muted ? ' muted' : '') + (tr.enabled ? '' : ' disabled') : 'none', hidden: document.hidden });
+      micPeak = 0; micLoud = 0;
+      // Nothing from the microphone for a while, while Mother is listening: say so, and offer to restart it.
+      if (joined && ctx.currentTime > endAt + 12 && Date.now() - heardAt > 15000 && !quietShown) micHint("We can't hear any sound from your microphone. Check it isn't muted, and that this page is allowed to use it. Then press Restart, or End the conversation and Talk again.");
+    }, 3000);
+  };
   ws.onmessage = (e) => {
     if (typeof e.data !== 'string') {   // Mother's voice: 24 kHz 16-bit PCM
       const pcm = new Int16Array(e.data); player.push(pcm);
@@ -535,10 +551,11 @@ async function startTalk() {
     if (m.type === 'caption') caption(m.who, m.text);
     if (m.type === 'part') part(m.part);
     if (m.type === 'finished') finished = true;
+    if (m.type === 'quiet' && !quietShown) micHint("Mother hasn't heard you for a while. If you're talking, your microphone may have stopped: press Restart, or End the conversation and Talk again.");
     if (m.type === 'error') $('e-talk').textContent = m.text;
   };
   ws.onclose = () => {
-    talking = false;
+    talking = false; clearInterval(micReport); $('mic-hint').hidden = true;
     const wait = Math.max(0, (endAt - ctx.currentTime) * 1000) + 300;   // let Mother finish her last words
     setTimeout(() => {
       try { mic.stream.getTracks().forEach((t) => t.stop()); ctx.close(); } catch {}
@@ -548,6 +565,30 @@ async function startTalk() {
     }, wait);
   };
 }
+// The microphone: a level meter, and recovery if the phone stops it (another app, a call, the screen locking).
+let heardAt = 0, quietShown = false, micPeak = 0, micLoud = 0, micReport = 0, levelShown = 0;
+function attachMic(m) {
+  m.onChunk((f) => {
+    if (ws?.readyState === 1) ws.send(floatToInt16(f).buffer);
+    const level = rms(f); micPeak = Math.max(micPeak, level);
+    if (level > 0.02) { micLoud++; heardAt = Date.now(); if (quietShown && !/Mother hasn't/.test($('mic-hint-text').textContent)) { $('mic-hint').hidden = true; quietShown = false; } }
+    const now = performance.now(); if (now - levelShown > 80) { levelShown = now; $('mic-level').style.width = Math.min(100, Math.round(Math.sqrt(level) * 260)) + '%'; }
+  });
+  const tr = m.stream.getAudioTracks()[0];
+  if (tr) { tr.onended = () => { sendWs({ type: 'micEvent', what: 'ended' }); micHint('Your microphone stopped. Press Restart to carry on.'); };
+    tr.onmute = () => sendWs({ type: 'micEvent', what: 'muted' }); tr.onunmute = () => sendWs({ type: 'micEvent', what: 'unmuted' }); }
+}
+function micHint(text) { quietShown = true; $('mic-hint-text').textContent = text; $('mic-hint').hidden = false; sendWs({ type: 'micEvent', what: 'hint shown' }); }
+async function restartMic() {
+  try {
+    await ctx.resume();
+    const tr = mic.stream.getAudioTracks()[0];
+    if (!tr || tr.readyState === 'ended' || tr.muted) { try { mic.stream.getTracks().forEach((t) => t.stop()); } catch {} mic = await openMic(ctx); attachMic(mic); }
+    $('mic-hint').hidden = true; quietShown = false; heardAt = Date.now(); sendWs({ type: 'micEvent', what: 'restarted' });
+  } catch (err) { $('mic-hint-text').textContent = 'Could not restart the microphone: ' + err.message + '. Allow the microphone for this page, then End the conversation and Talk again.'; }
+}
+$('mic-fix').onclick = restartMic;
+document.addEventListener('visibilitychange', () => { if (!document.hidden && talking && ctx && ctx.state !== 'running') { sendWs({ type: 'micEvent', what: 'back to page, audio was ' + ctx.state }); ctx.resume().catch(() => {}); } });
 function tick() {
   if (!talking) return;
   if (ctx.currentTime < endAt - 0.05) setState('speaking', 'Mother is speaking');

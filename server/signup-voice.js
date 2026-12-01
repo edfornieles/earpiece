@@ -131,6 +131,15 @@ class SignupVoice {
     let saveT = 0;
     const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { fs.mkdirSync(folder, { recursive: true }); fs.writeFileSync(file, JSON.stringify({ name: s.name, started, inProgress: true, parts, transcript }, null, 2)); } catch {} }, 1000); };
     let done = false, finished = false, agent = null;
+    // What reached us from their microphone (for the studio, when someone says Mother couldn't hear them).
+    const mic = { client: null, chunks: 0, loud: 0, lastAt: 0, maxGap: 0, reports: [], events: [] };
+    const micSummary = () => ({ client: mic.client, secondsReceived: Math.round(mic.chunks / 50), secondsWithSound: Math.round(mic.loud / 50), longestGapSeconds: Math.round(mic.maxGap / 100) / 10, events: mic.events, reports: mic.reports });
+    // Nothing heard from them for a while after Mother finished speaking: ask once (twice at most) if they are there.
+    let quietT = 0, quietAsked = 0;
+    const listenForQuiet = () => { clearTimeout(quietT); if (done || quietAsked >= 2) return;
+      quietT = setTimeout(() => { if (done || !agent?.ready || agent.responding || agent.busy || agent.talking) return listenForQuiet();
+        quietAsked++; send({ type: 'quiet' }); transcript.push({ who: 'page', text: 'Mother heard nothing for 25 seconds', t: t() });
+        agent.respond('quiet', "[You have heard nothing from them for about 25 seconds. In one short sentence, check they are still there, and say that if they are talking and you can't hear them, their microphone may have stopped: there is a Restart button on their screen.]"); }, 25000); };
     const notes = [];
     const tell = (text) => { notes.push(text); flush(); };
     const flush = () => {
@@ -140,11 +149,12 @@ class SignupVoice {
     };
     const t = () => Math.round((Date.now() - started) / 100) / 10;
     const end = async (reason) => {
-      if (done) return; done = true; clearTimeout(cap); clearTimeout(saveT); this.live.delete(agent);
+      if (done) return; done = true; clearTimeout(cap); clearTimeout(saveT); clearTimeout(quietT); this.live.delete(agent);
       try { agent?.close(); } catch {}
-      this.log('signup_talk_end', { who: s.name, reason, seconds: Math.round(t()), finished });
+      const ms = micSummary();
+      this.log('signup_talk_end', { who: s.name, reason, seconds: Math.round(t()), finished, micSeconds: ms.secondsReceived, soundSeconds: ms.secondsWithSound, longestMicGap: ms.longestGapSeconds, micEvents: ms.events.map((e) => e.what).slice(0, 10), device: mic.client?.ua?.match(/iPhone|iPad|Android|Macintosh|Windows/)?.[0] || null });
       try { ws.close(); } catch {}
-      await this.save(s, { started, ended: new Date(), reason, finished, parts, transcript }, file);
+      await this.save(s, { started, ended: new Date(), reason, finished, parts, transcript, mic: micSummary() }, file);
     };
     const cap = setTimeout(() => { send({ type: 'error', text: 'That is the time we have today. Thank you.' }); end('time limit'); }, MAX_MINUTES * 60e3);
     agent = new this.Agent({ key: this.key(), model: process.env.GEMINI_LIVE_MODEL, voice: process.env.GEMINI_SIGNUP_VOICE || process.env.GEMINI_LIVE_VOICE || 'Kore',
@@ -153,8 +163,8 @@ class SignupVoice {
         functions: FUNCTIONS,
         audio: (pcm) => send(pcm),
         speechStarted: () => send({ type: 'flush' }),
-        responseDone: () => { send({ type: 'idle' }); if (finished) setTimeout(() => end('finished'), 4000); else setTimeout(flush, 300); },
-        heard: (text) => { transcript.push({ who: 'person', text, t: t() }); send({ type: 'caption', who: 'you', text }); saveSoon(); },
+        responseDone: () => { send({ type: 'idle' }); if (finished) setTimeout(() => end('finished'), 4000); else { setTimeout(flush, 300); listenForQuiet(); } },
+        heard: (text) => { clearTimeout(quietT); transcript.push({ who: 'person', text, t: t() }); send({ type: 'caption', who: 'you', text }); saveSoon(); },
         said: (text) => { transcript.push({ who: 'mother', text, t: t() }); send({ type: 'caption', who: 'mother', text }); saveSoon(); },
         canSpeak: () => !done,
         call: (name, args) => {
@@ -169,9 +179,20 @@ class SignupVoice {
     this.live.add(agent);
     this.log('signup_talk_start', { who: s.name });
     ws.on('message', (data, isBinary) => {
-      if (isBinary) { if (data.length && data.length <= 48000) agent.append(data); return; }
+      if (isBinary) {
+        if (!data.length || data.length > 48000) return;
+        agent.append(data);
+        const now = Date.now(); if (mic.lastAt) mic.maxGap = Math.max(mic.maxGap, now - mic.lastAt); mic.lastAt = now;
+        const n = Math.floor(data.length / 2); mic.chunks += n / 480;
+        let sum = 0, k = 0; for (let i = 0; i < n; i += 4, k++) { const v = data.readInt16LE(i * 2) / 32768; sum += v * v; }
+        if (k && Math.sqrt(sum / k) > 0.02) mic.loud += n / 480;
+        return;
+      }
       let m; try { m = JSON.parse(data); } catch { return; }
       if (m.type === 'end') end('ended by them');
+      if (m.type === 'hello') mic.client = { ua: String(m.ua || '').slice(0, 200), rate: Number(m.rate) || null };
+      if (m.type === 'mic' && mic.reports.length < 400) mic.reports.push({ t: t(), peak: Number(m.peak) || 0, loud: Number(m.loud) || 0, ctx: String(m.ctx || '').slice(0, 20), track: String(m.track || '').slice(0, 40), hidden: !!m.hidden });
+      if (m.type === 'micEvent' && mic.events.length < 100) mic.events.push({ t: t(), what: String(m.what || '').slice(0, 60) });
       if (m.type === 'safetyDone') { transcript.push({ who: 'page', text: 'Finished the safety page', t: t() }); tell('[They have ticked every principle and pressed Next. Move on to the project.]'); }
       if (m.type === 'ticked' && PRINCIPLES.some((x) => x.id === m.id)) {
         this.signups.setSafety(s.id, { principle: m.id });

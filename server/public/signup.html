@@ -105,7 +105,7 @@ button:disabled{opacity:.3;cursor:default}
   <ol class="parts">
     <li><b class="n">1</b><span><b>About you</b>Your name and how to reach you.</span></li>
     <li><b class="n">2</b><span><b>Consent</b>Read what taking part involves, and sign.</span></li>
-    <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice, then a front and two side photos.</span></li>
+    <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice. If you say yes, a front and two side photos.</span></li>
     <li><b class="n">4</b><span><b>When you're free</b>Choose the sessions you could come to. We'll email you to check one.</span></li>
     <li><b class="n">5</b><span><b>Safety</b>Read how we keep you safe, and tick each part.</span></li>
     <li id="li-talk"><b class="n">6</b><span><b>Talk with Mother</b>A spoken conversation: the project, then about you. About ten minutes. Headphones and a quiet place are best.</span></li>
@@ -147,7 +147,7 @@ button:disabled{opacity:.3;cursor:default}
     <label><input type="radio" name="face" value="no"><span>No<small>Don't use face matching</small></span></label>
   </div>
   <p class="err" id="e-face" role="alert"></p>
-  <button data-go="s-photos" data-check="face">Next</button>
+  <button id="face-next">Next</button>
   <button class="ghost" data-go="s-consent">Back</button>
 </section>
 
@@ -173,7 +173,7 @@ button:disabled{opacity:.3;cursor:default}
   <p class="dim" id="free-count"></p>
   <p class="err" id="e-free" role="alert"></p>
   <button id="submit">Sign up</button>
-  <button class="ghost" data-go="s-photos">Back</button>
+  <button class="ghost" id="free-back">Back</button>
 </section>
 
 <section class="step" id="s-safety" hidden>
@@ -386,17 +386,20 @@ function markdown(src) {
   if (list) out.push('</ul>');
   return out.join('');
 }
+// Face matching: yes goes on to the photos; no skips them (photos are only needed for face matching).
+$('face-next').onclick = () => { const err = check('face'); $('e-face').textContent = err; if (!err) show(face() === 'yes' ? 's-photos' : 's-free'); };
+$('free-back').onclick = () => show(face() === 'yes' ? 's-photos' : 's-face');
 $('consent').onscroll = () => { const c = $('consent'); if (c.scrollTop + c.clientHeight > c.scrollHeight - 30) $('more').style.visibility = 'hidden'; };
 
 $('submit').onclick = async () => {
   for (const [w, step] of [['about', 's-about'], ['consent', 's-consent'], ['face', 's-face']]) { const e = check(w); if (e) { show(step); $('e-' + w).textContent = e; return; } }
-  if (!photos.front) { show('s-photos'); $('e-photos').textContent = 'Please take a front photo.'; return; }
+  if (face() === 'yes' && !photos.front) { show('s-photos'); $('e-photos').textContent = 'Please take a front photo.'; return; }
   if (info?.slots?.length && !free.size) { $('e-free').textContent = 'Choose at least one session you could come to.'; return; }
   const b = $('submit'); b.disabled = true; b.textContent = 'Signing up…'; $('e-free').textContent = '';
   try {
     const r = await fetch('/signup/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
       name: $('name').value.trim(), email: $('email').value.trim(), phone: $('phone').value.trim(), pronouns: $('pronouns').value.trim(), website: $('website').value,
-      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos, free: [...free], version: info?.version }) });
+      adult: $('adult').checked, contact: $('contact').checked, agree: $('agree').checked, signature: $('sig').value.trim(), face: face() === 'yes', photos: face() === 'yes' ? photos : {}, free: [...free], version: info?.version }) });
     const d = await r.json();
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();

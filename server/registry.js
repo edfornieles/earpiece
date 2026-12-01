@@ -12,7 +12,7 @@ const { spawnSync } = require('child_process');
 
 const stripComments = (s) => s.replace(/<!--[\s\S]*?-->\s*/g, '');
 const PHOTO_FILES = { front:'photo.jpg', left:'photo-left.jpg', right:'photo-right.jpg' };
-function decodePhotos(input) {
+function decodePhotos(input, { required = true } = {}) {
   const source=input.photos || {front:input.photo}, photos={};
   for(const angle of Object.keys(PHOTO_FILES)) {
     const value=source?.[angle];
@@ -22,7 +22,7 @@ function decodePhotos(input) {
     if(bytes.length<2000 || bytes.length>3e6 || bytes[0]!==0xff || bytes[1]!==0xd8 || bytes.at(-2)!==0xff || bytes.at(-1)!==0xd9)throw Error('A photo is invalid or too large. Please take it again.');
     photos[angle]=bytes;
   }
-  if(!photos.front)throw Error('Please take a front photo.');
+  if(!photos.front && required)throw Error('Please take a front photo.');
   return photos;
 }
 
@@ -60,7 +60,7 @@ class Registry {
       `**Confirmed 18 or over:** yes  \n**Face matching:** ${face ? 'YES — agreed' : 'no'}  \n` +
       `**When:** ${now.toISOString()} (${now.toString()})  \n**Consent version:** ${version}  \n**Registration:** ${pid}${ip ? `  \n**From:** ${ip}` : ''}\n`);
     const x = { pid, number, name, email, adult: true, face: !!face, signature, consentVersion: version, registered: now.toISOString(),
-      photo: `participants/${pid}/photo.jpg`, photos:Object.fromEntries(Object.keys(PHOTO_FILES).filter(a=>photos[a]).map(a=>[a,`participants/${pid}/${PHOTO_FILES[a]}`])), consent: `participants/${pid}/consent.md`, sessions: [] };
+      photo: photos.front ? `participants/${pid}/photo.jpg` : null, photos:Object.fromEntries(Object.keys(PHOTO_FILES).filter(a=>photos[a]).map(a=>[a,`participants/${pid}/${PHOTO_FILES[a]}`])), consent: `participants/${pid}/consent.md`, sessions: [] };
     this.list.push(x); this.save();
     return x;
   }

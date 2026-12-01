@@ -97,9 +97,11 @@ class SignupVoice {
     const own = path.join(this.root, 'signup-conversation.md'), draft = path.join(this.root, 'signup-conversation.example.md');
     return stripComments(fs.readFileSync(fs.existsSync(own) ? own : draft, 'utf8')).trim();
   }
+  // Ed's brief on the work (project-brief.md), so Mother can talk about it with confidence.
+  brief() { try { return stripComments(fs.readFileSync(path.join(this.root, 'project-brief.md'), 'utf8')).trim(); } catch { return ''; } }
   instructions(s) {
-    const consent = s.consent?.text || this.registry.consent().text;
-    return `${this.guide()}\n\n# The person you are talking with\nName they signed up with: ${s.name}.` +
+    const consent = s.consent?.text || this.registry.consent().text, brief = this.brief();
+    return `${this.guide()}${brief ? `\n\n# What you know about the work\nBelow is Ed's brief on Mother. Use it to talk about the work: answer from it, at the depth the person wants, and never invent beyond it. It was written for a guide talking to the public; in this sign-up conversation three things override it: (1) the person has signed the consent form below, and its description of how the voice works and what is recorded is what applies to them; (2) the safety principles they ticked (listed below) are the confirmed protocol for them, so you can say what cut and break do; (3) you do not perform any of the four Mothers here: you are the welcoming voice of the sign-up. If they ask whether a real AI will direct them: the imagined intelligence is performed by a human control team working with current AI; in practice the voice in their earpiece is sometimes AI software the team uses, and sometimes a person from the team, as the consent form says. You yourself, in this conversation, are AI software.\n\n${brief}` : ''}\n\n# The person you are talking with\nName they signed up with: ${s.name}.` +
       (s.pronouns ? ` Pronouns: ${s.pronouns}.` : '') +
       (s.face != null ? ` Face matching: ${s.face ? 'they agreed to it' : 'they said no to it'}.` : '') +
       `\nThe safety principles they read and ticked on the page: ${PRINCIPLES.filter((p) => s.safety?.principles?.[p.id]).map((p) => `${p.title} (${p.text})`).join(' ') || 'none yet'}` +

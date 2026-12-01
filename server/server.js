@@ -501,7 +501,7 @@ async function signupPage(req, res, u, p) {
       const signature = String(d.signature || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       if (signature.length < 2) throw Error('Please type your full name to sign.');
       if (typeof d.face !== 'boolean') throw Error('Please say whether you agree to face matching.');
-      const photos = decodePhotos(d);
+      const photos = decodePhotos(d, { required: d.face === true });   // photos are only needed for face matching
       const { signup, isNew } = signups.add({ ...d, experience: {} }, registry.consent());
       const x = registry.add({ name: signup.name, email: signup.email, face: d.face, signature, photos, ip });
       signups.link(signup.id, { pid: x.pid, face: d.face });

@@ -723,6 +723,22 @@ const replySpeed = {
   },
 };
 setInterval(() => { replySpeed.load.push({ t: Date.now(), v: Math.round(OS.loadavg()[0] * 10) / 10 }); if (replySpeed.load.length > 720) replySpeed.load.shift(); }, 5000);
+// Phones plugged in by USB reach Mother at localhost:8787 through adb's port link. A phone that restarts or is
+// replugged loses that link ("failed to connect to localhost"): put it back every 10 s for every USB phone.
+(function keepUsbLinks() {
+  const { execFile } = require('child_process');
+  const adb = ['/opt/homebrew/bin/adb', '/usr/local/bin/adb'].find((f) => fs.existsSync(f)); if (!adb) return;
+  const run = (args) => new Promise((res) => execFile(adb, args, { timeout: 5000 }, (e, out) => res(e ? '' : String(out))));
+  const check = async () => {
+    const serials = (await run(['devices'])).split('\n').slice(1).map((l) => l.trim().split(/\s+/)).filter((x) => x[1] === 'device').map((x) => x[0]);
+    for (const sn of serials) {
+      if ((await run(['-s', sn, 'reverse', '--list'])).includes(`tcp:${PORT} tcp:${PORT}`)) continue;
+      await run(['-s', sn, 'reverse', `tcp:${PORT}`, `tcp:${PORT}`]);
+      logWho('usb_link_restored', { phone: sn });
+    }
+  };
+  setInterval(() => check().catch(() => {}), 10000); setTimeout(() => check().catch(() => {}), 3000);
+})();
 const runningAction = () => (session.actions || []).find((a) => a.key === session.activeAction) || null;
 const protocolsNow = () => protocolPrompt({ voice: session.caregiver, action: runningAction() });
 function protocolsView() {

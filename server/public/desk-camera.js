@@ -68,13 +68,14 @@
   strip.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   strip.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
-    if (b.dataset.dir) { const [dx, dy] = b.dataset.dir.split(',').map(Number); nudge(dx, dy); }
+    if (b.dataset.dir) return;   // arrows: press and hold (below)
     else if (b.dataset.id) act({ op: 'goto', viewId: b.dataset.id });
     else if (b.id === 'cs-save') { const name = prompt(`Name this position for ${names[camId] || camId} (e.g. Doorway, Armchair):`); if (name && name.trim()) act({ op: 'save', name: name.trim().slice(0, 40) }); }
     else if (b.id === 'cs-step') { step = step === 'small' ? 'large' : 'small'; b.textContent = step === 'small' ? 'Small steps' : 'Big steps'; }
     else if (b.dataset.cam) { picked = b.dataset.cam; try { localStorage.setItem('mother.deskCamera', picked); } catch {} draw(); }
     else if (b.id === 'cs-follow') act(deskFollow[camId] ? { op: 'faceFollow', on: false } : { op: 'faceFollow', on: true, pid: $('cs-who').value || null });
   });
+  holdToStep(strip, 'button[data-dir]', (b) => { const [dx, dy] = b.dataset.dir.split(',').map(Number); return nudge(dx, dy); });
   $('cs-cam').addEventListener('error', () => { setTimeout(() => { const img = $('cs-cam'); img.src = `/cam/${encodeURIComponent(camId)}.mjpg?k=${encodeURIComponent(key)}&r=${Date.now()}`; }, 3000); });
   $('cs-cam').addEventListener('click', () => { const z = $('zoom'); if (!z) return; z.querySelector('img').src = $('cs-cam').src; z.style.display = 'flex'; });
 
@@ -89,3 +90,27 @@
   };
   refresh();
 })();
+
+// Press and hold an arrow: one step straight away (a tap is just that), then, while still held, another step each
+// time the camera has finished the last one (never faster than every 0.2 s), so the camera isn't sent a flood.
+// Stops on release, when the pointer leaves the button, and when the window loses focus. Mouse and touch.
+function holdToStep(root, selector, step) {
+  let held = null, run = 0;
+  const stop = () => { held = null; run++; };
+  root.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest(selector); if (!b || b.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault(); held = b; const me = ++run;
+    (async () => {
+      let first = true;
+      while (held === b && me === run) {
+        const t = Date.now(); await step(b);
+        await new Promise((r) => setTimeout(r, first ? 300 : Math.max(0, 200 - (Date.now() - t)))); first = false;
+      }
+    })();
+  });
+  root.addEventListener('pointerleave', (e) => { if (held && e.target === held) stop(); }, true);
+  root.addEventListener('click', (e) => { const b = e.target.closest(selector); if (b && e.detail === 0 && !b.disabled) step(b); });   // keyboard Enter/Space
+  window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop); window.addEventListener('blur', stop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  root.addEventListener('contextmenu', (e) => { if (e.target.closest(selector)) e.preventDefault(); });   // long-press on touch
+}

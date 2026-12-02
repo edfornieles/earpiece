@@ -14,6 +14,7 @@
 const LEASE_MS = 25000, REST_MS = 8000, STEP_MS = 1200, MATCH = 0.36;
 const cos = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 
+const SWEEP_FOR_MS = 60000;   // how long a camera looks for someone it has lost, before waiting where it last saw them
 class CameraLending {
   constructor(h, { movable = [] } = {}) {
     this.h = h; this.movable = movable; this.loans = new Map(); this.wants = new Map(); this.rested = new Map(); this.homes = new Map();
@@ -71,11 +72,13 @@ class CameraLending {
     if (!this.h.cameras.find((c) => c.id === cam)) throw Error('No such camera.');
     if (this.h.views.st(cam).available === false) throw Error('This camera cannot turn.');
     if (this.loans.get(cam)) this.release(cam, 'the desk took the camera', false);
+    // where it pointed before following, to go back to when the desk stops it
+    this.h.views.ctl(cam).savePreset(`Mother before follow ${cam}`).then((token) => this.homes.set(cam, token)).catch(() => {});
     this.loans.set(cam, { cam, phone: 0, desk: true, label, reason: 'desk', ref, since: Date.now(), until: Infinity, seenAt: 0, sweep: 0 });
     this.h.log('camera_desk_follow', { cam, label });
     this.h.changed();
   }
-  deskStop(cam) { const l = this.loans.get(cam); if (l?.desk) this.release(cam, 'stopped from the desk', false); }
+  deskStop(cam) { const l = this.loans.get(cam); if (l?.desk) this.release(cam, 'stopped from the desk', true); }   // and back to where it pointed before
   deskStatus() { return Object.fromEntries([...this.loans.values()].filter((l) => l.desk).map((l) => [l.cam, { label: l.label, secs: Math.round((Date.now() - l.since) / 1000), sees: Date.now() - l.seenAt < 3000 }])); }
 
   async release(cam, why, goHome = true) {
@@ -111,12 +114,17 @@ class CameraLending {
       if (Math.abs(ox) > 0.08) dx = Math.max(-0.12, Math.min(0.12, ox * 0.35));
       if (Math.abs(oy) > 0.12) dy = Math.max(-0.08, Math.min(0.08, -oy * 0.3));
     } else if (now - l.seenAt > 3000) {
-      // lost: look left and right in widening steps
-      const pattern = [0.08, 0.08, -0.24, -0.08, 0.32, 0.08, -0.4];
-      dx = pattern[l.sweep % pattern.length]; l.sweep++;
+      // Lost: look either side of where they were last seen, in widening steps, always coming back to that spot
+      // (a pattern that drifted walked the camera round to a wall). After a minute without anyone, stop and wait there.
+      l.lostSince ||= now;
+      if (now - l.lostSince < SWEEP_FOR_MS) {
+        const around = [0.08, 0.16, -0.08, -0.16, 0.24, -0.24, 0], want = around[l.sweep % around.length];
+        dx = want - (l.offset || 0); l.sweep++;
+      } else if (l.offset) dx = -l.offset;   // back to where they were last seen, and stay
     }
+    if (target) { l.offset = 0; l.lostSince = 0; }
     if (!dx && !dy) return;
-    try { await this.h.views.exclusive(cam, 'lent', () => this.h.views.ctl(cam).nudge(dx, dy, this.h.views.nap)); }
+    try { await this.h.views.exclusive(cam, 'lent', () => this.h.views.ctl(cam).nudge(dx, dy, this.h.views.nap)); if (!target) l.offset = (l.offset || 0) + dx; }
     catch (e) { this.h.log('camera_loan_error', { cam, message: e.message }); }
   }
 

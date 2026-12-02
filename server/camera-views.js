@@ -59,7 +59,10 @@ class CameraViews {
     this.ptz = new Map(); this.state = new Map(); this.turned = new Set();   // cameras Mother has moved since starting
     this.surveys = new Map();
     this.follow = { on: false, wanted: 'auto', cameraId: '' }; this.last = null; this.lostHandled = false;
-    for (const cam of this.cameras) if (this.controllable(cam)) this.probe(cam.id);
+    for (const cam of this.cameras) if (this.controllable(cam)) {
+      if (this.views(cam.id).length) this.invalidate(cam.id, 'Checking the camera position after startup.');
+      this.probe(cam.id).catch(error => { this.st(cam.id).error = error.message; });
+    }
   }
   controllable(cam) { return !!cam && /^rtsp:\/\/[^/]*@/.test(cam.main || ''); }
   cam(id) { const c = this.cameras.find((x) => x.id === id); if (!c) throw Error('Choose a camera.'); return c; }
@@ -71,23 +74,53 @@ class CameraViews {
   st(id) { if (!this.state.has(id)) this.state.set(id, { available: null, busy: '', error: '', pos: null, lastMove: null }); return this.state.get(id); }
   views(id) { return this.room.config.cameraViews?.[id] || []; }
   moving(id) { return !!this.st(id).busy; }
-  async probe(id) {
-    const s = this.st(id);
-    try { s.pos = await this.ctl(id).position(); s.available = !!s.pos; s.error = s.pos ? '' : 'The camera does not report a position.'; }
-    catch (e) { s.available = false; s.error = e.message; }
-    // After a restart the camera is often still resting on a saved position: recognise it, so room checks
-    // and follow know where it is without turning it first.
-    if (s.pos && !this.room.active?.[id] && !s.busy) {
-      const v = this.views(id).find((x) => x.pos && Math.hypot(x.pos[0] - s.pos[0], x.pos[1] - s.pos[1]) < 0.004);
-      if (v) { this.room.setActive(id, v.id, { correction: { ok: true, fresh: true, resting: true } }); this.log(`camera is resting on ${v.name}`); }
+  invalidate(id, error) {
+    const previous = this.room.active[id];
+    this.room.active[id] = { viewId: null, moving: false, correction: { ok: false, bad: true, error } };
+    if (previous?.viewId !== null || previous?.correction?.error !== error) {
+      this.st(id).settledAt = Date.now();
+      this.onInvalidated?.(id, this.st(id).settledAt);
     }
-    this.room.notify?.();
+  }
+  async probe(id, { force = true } = {}) {
+    const s = this.st(id);
+    if (s.busy || s.probing || this.surveys.get(id)?.running) return;
+    s.probing = true;
+    try {
+      const pos = await this.ctl(id).position();
+      if (s.busy) return;
+      const changed = !s.pos || !pos || Math.hypot(s.pos[0] - pos[0], s.pos[1] - pos[1]) >= 0.004;
+      s.pos = pos; s.available = !!pos;
+      if (!pos) throw Error('The camera does not report a position.');
+      s.error = '';
+      const views = this.views(id);
+      if (!views.length) return;
+      const view = views.find(v => v.pos && Math.hypot(v.pos[0] - pos[0], v.pos[1] - pos[1]) < 0.004);
+      const active = this.room.active?.[id];
+      if (!view) {
+        this.invalidate(id, 'Camera is between saved views. Return to a saved view or calibrate this angle.');
+        return;
+      }
+      if (active?.viewId === view.id && active.correction?.ok) return;
+      if (!force && !changed && Date.now() < (s.verifyAfter || 0)) return;
+      s.verifyAfter = Date.now() + 60000;
+      this.invalidate(id, 'Matching this camera picture to ' + view.name + '.');
+      await this.exclusive(id, 'checking position', () => this.matchView(id, view, Date.now()));
+    } catch (error) {
+      s.error = error.message;
+      this.invalidate(id, 'The camera position could not be verified: ' + error.message);
+    } finally {
+      s.probing = false;
+      this.room.notify?.();
+    }
   }
   status(id) {
     const s = this.st(id), a = this.room.activeView?.()[id] || null;
     return { cameraId: id, sweep: { ...this.survey(id), views: this.sweepViews(id).length }, available: s.available, busy: s.busy, settledAt: s.settledAt || 0, error: s.error, pos: s.pos, lastMove: s.lastMove, active: a,
       follow: this.follow.cameraId === id ? { on: this.follow.on, wanted: this.follow.wanted } : { on: false, wanted: 'auto' },
-      views: this.views(id).map((v) => ({ id: v.id, name: v.name, calibrated: !!v.calibration, pos: v.pos || null })) };
+      views: this.views(id).map((v) => ({ id: v.id, name: v.name, calibrated: !!v.calibration, checked: !!v.calibration?.checked,
+        checkErrorM: v.calibration?.checked ? v.calibration.maxErrorM : null,
+        points: v.calibration?.points?.length || 0, pos: v.pos || null })) };
   }
   statusAll() { return Object.fromEntries(this.cameras.filter((c) => this.controllable(c)).map((c) => [c.id, this.status(c.id)])); }
 
@@ -111,7 +144,14 @@ class CameraViews {
       this.st(id).pos = await this.ctl(id).nudge(dx, dy, this.nap);
       if (this.follow.on && this.follow.cameraId === id) this.setFollow(id, { on: false });
       this.room.setActive(id, null);   // aimed by hand: no calibrated position until one is saved or chosen
+      this.moved(id);
     });
+  }
+  // A camera with one fixed floor calibration (no saved positions) has just turned: that calibration no longer
+  // matches its picture, so stop placing people from it rather than placing them in the wrong spot.
+  moved(id) {
+    if ((this.room.config?.cameraViews?.[id] || []).length) return;   // positions carry their own calibrations
+    this.room.pauseCalibration?.(id, 'The camera was turned after it was calibrated, so its floor positions would be wrong. Calibrate it again where it points now.');
   }
   async save(id, name) {
     name = String(name || '').trim().slice(0, 40); if (!name) throw Error('Name this position.');
@@ -141,9 +181,14 @@ class CameraViews {
     return this.exclusive(id, reason==='sweep'?'sweep':'turning', () => this.aim(id, v, reason));
   }
   async aim(id, v, reason) {
-    const vid = v.id;
     this.st(id).pos = await this.ctl(id).goto(v.token, this.nap);
-    const done = Date.now();
+    const correction = await this.matchView(id, v, Date.now());
+    this.st(id).lastMove = { at: Date.now(), to: v.name, reason };
+    this.log(`camera turned to ${v.name} (${reason})${correction.ok ? ', picture matched' : ': ' + correction.error}`);
+    return correction;
+  }
+  async matchView(id, v, done) {
+    const vid = v.id;
     let G = null, correction = { ok: false, bad: !!v.calibration, error: 'no reference picture' };
     if (v.ref && fs.existsSync(path.join(this.dir, v.ref))) {
       const cur = path.join(this.dir, `${id}-now.jpg`);
@@ -161,8 +206,6 @@ class CameraViews {
       else correction = { ok: false, bad:true, error: r.error || 'Could not compare with the reference picture.' };
     }
     this.room.setActive(id, vid, { G, correction });
-    this.st(id).lastMove = { at: Date.now(), to: v.name, reason };
-    this.log(`camera turned to ${v.name} (${reason})${correction.ok ? `, corrected ${Math.round(Math.hypot(...correction.shift) * 3840)} px` : ': ' + correction.error}`);
     return correction;
   }
   // Hold the camera across the whole look so a second turn cannot capture the wrong view.
@@ -264,12 +307,16 @@ class CameraViews {
     return this.views(id).filter(view=>view.calibration && !view.calibration.needsReview && view.ref);
   }
   survey(id) {
-    if (!this.surveys.has(id)) this.surveys.set(id, { enabled: false, nextAt: Date.now() + 300000 });
+    if (!this.surveys.has(id)) this.surveys.set(id, { enabled: !!this.room?.config?.cameraSweeps?.[id]?.enabled, nextAt: Date.now() + 300000 });
     return this.surveys.get(id);
   }
   setAutoSweep(id, enabled) {
     if (!this.controllable(this.cam(id))) throw Error('This camera cannot turn.');
     Object.assign(this.survey(id), { enabled: !!enabled, nextAt: Date.now() + 300000 });
+    this.room.config = { ...this.room.config, revision: this.room.config.revision + 1,
+      cameraSweeps: { ...this.room.config.cameraSweeps, [id]: { enabled: !!enabled } } };
+    this.room.persist();
+    this.room.notify?.();
   }
   async sweep(id, inspect) {
     const views=this.sweepViews(id), active=this.room.active?.[id];
@@ -278,13 +325,22 @@ class CameraViews {
     if (views.length<2 || !home) throw Error('Select a calibrated saved position and add a second calibrated view to sweep.');
     if(state.running || this.moving(id))throw Error('The camera is busy.');
     if(this.follow.on && this.follow.cameraId===id)throw Error('Pause physical follow to run a room sweep.');
-    Object.assign(state,{running:true,view:'',error:'',nextAt:Date.now()+300000});
+    Object.assign(state,{running:true,mode:'mapped',view:'',error:'',results:[],nextAt:Date.now()+300000});
     try {
       for(const view of views){
         state.view=view.name;
         const correction=await this.goto(id,view.id,'sweep');
-        if (correction.ok) await inspect(view);
-        else state.error = `Could not match ${view.name}: ${correction.error}`;
+        if (correction.ok) {
+          try { state.results.push({ view: view.name, ...await inspect(view) }); }
+          catch (error) {
+            state.error = error.message;
+            state.results.push({ view: view.name, error: error.message });
+          }
+        }
+        else {
+          state.error = `Could not match ${view.name}: ${correction.error}`;
+          state.results.push({ view: view.name, error: correction.error });
+        }
       }
     } catch(error){state.error=error.message;}
     finally {
@@ -292,6 +348,46 @@ class CameraViews {
       catch(error){state.error=error.message;}
       state.running=false;state.view='';state.nextAt=Date.now()+300000;
     }
+  }
+
+  // An inventory scan covers the motor's normalized pan range, independently of
+  // the handful of mapped presets. These pictures have NO floor calibration.
+  async lookAround(id, inspect, canContinue = () => true) {
+    const home=this.views(id).find(v=>v.id===this.room.active?.[id]?.viewId) ||
+      this.views(id).find(v=>v.name.toLowerCase()==='home');
+    if (!home) throw Error('Save a Home position before looking all around.');
+    const state=this.survey(id);
+    if(state.running || this.moving(id)) throw Error('The camera is busy.');
+    if(this.follow.on && this.follow.cameraId===id) throw Error('Pause physical follow before looking all around.');
+    Object.assign(state,{running:true,mode:'inventory',view:'',results:[],error:''});
+    try {
+      for (const [i,x] of [-.95,-.65,-.35,-.05,.25,.55,.85,.95].entries()) {
+        if(!canContinue()) throw Error('Inventory scan paused for the performance.');
+        state.view='Room direction '+(i+1)+'/8';
+        const frame=await this.exclusive(id,'sweep',async()=>{
+          this.invalidate(id,'Inventory scan: floor placement paused until a mapped view returns.');
+          const ctl=this.ctl(id);
+          let pos=await ctl.position();
+          if (!pos) throw Error('Camera did not report its position.');
+          // Bounded relative steps, checked against actual motor feedback.
+          for(let step=0;step<8 && (Math.abs(pos[0]-x)>.015 || Math.abs(pos[1]-.3)>.015);step++) {
+            const next=await ctl.nudge(Math.max(-.4,Math.min(.4,x-pos[0])),Math.max(-.3,Math.min(.3,.3-pos[1])),this.nap);
+            if(!next || (Math.hypot(next[0]-pos[0],next[1]-pos[1])<.001 && Math.abs(next[0]-x)>.02)) throw Error('Camera stopped before reaching the requested direction.');
+            pos=next;
+          }
+          if(Math.abs(pos[0]-x)>.02 || Math.abs(pos[1]-.3)>.02) throw Error('Camera did not reach the inspection direction.');
+          this.st(id).pos=pos;
+          return this.grab(this.cam(id),Date.now()+600);
+        });
+        try { state.results.push({view:state.view,mapped:false,...await inspect({name:state.view},frame)}); }
+        catch(error) { state.results.push({view:state.view,mapped:false,error:error.message}); state.error=error.message; }
+      }
+    } catch(error) { state.error=error.message; }
+    finally {
+      try { await this.goto(id,home.id,'sweep'); } catch(error) { state.error=error.message; this.invalidate(id,error.message); }
+      state.running=false; state.view=''; state.nextAt=Date.now()+300000; this.room.notify?.();
+    }
+    return state.results;
   }
 
   // ---- follow ----

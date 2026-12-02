@@ -124,7 +124,7 @@ class CameraLending {
     }
     if (target) { l.offset = 0; l.lostSince = 0; }
     if (!dx && !dy) return;
-    try { await this.h.views.exclusive(cam, 'lent', () => this.h.views.ctl(cam).nudge(dx, dy, this.h.views.nap)); if (!target) l.offset = (l.offset || 0) + dx; }
+    try { await this.h.views.exclusive(cam, 'lent', () => this.h.views.ctl(cam).nudge(dx, dy, this.h.views.nap)); if (!target) l.offset = (l.offset || 0) + dx; this.h.views.moved?.(cam); }
     catch (e) { this.h.log('camera_loan_error', { cam, message: e.message }); }
   }
 

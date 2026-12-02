@@ -116,8 +116,7 @@ button:disabled{opacity:.3;cursor:default}
     <li><b class="n">2</b><span><b>Consent</b>Read what taking part involves, and sign.</span></li>
     <li><b class="n">3</b><span><b>Face matching and photos</b>Your choice. If you say yes, a front and two side photos.</span></li>
     <li><b class="n">4</b><span><b>When you're free</b>Choose the sessions you could come to. We'll email you to check one.</span></li>
-    <li><b class="n">5</b><span><b>Safety</b>Read how we keep you safe, and tick each part.</span></li>
-    <li id="li-talk"><b class="n">6</b><span><b>Talk with Mother</b>A spoken conversation: the project, then about you. About ten minutes. Headphones and a quiet place are best.</span></li>
+    <li id="li-talk"><b class="n">5</b><span><b>Talk with Mother</b>A spoken conversation: the project, then about you. About ten minutes. Headphones and a quiet place are best.</span></li>
   </ol>
   <p class="dim">You need to be 18 or over.</p>
   <button data-go="s-about">Start</button>
@@ -190,22 +189,12 @@ button:disabled{opacity:.3;cursor:default}
   <button class="ghost" id="free-back">Back</button>
 </section>
 
-<section class="step" id="s-safety" hidden>
-  <p class="ok-line" id="signed-line">You're signed up. We'll email you to check a session.</p>
-  <h1>Safety</h1>
-  <p>How we keep you safe. Read each one, and tick it when you are happy with it.</p>
-  <button type="button" class="ghost" id="explain-all" hidden>▶ Explain it to me</button>
-  <div id="principles"></div>
-  <p class="err" id="e-safety" role="alert"></p>
-  <button id="safety-next" disabled>Next</button>
-  <button class="ghost" data-finish>Finish for now</button>
-</section>
-
 <section class="step" id="s-talk" hidden>
+  <p class="ok-line" id="signed-line">You're signed up. We'll email you to check a session.</p>
   <h1>Talk with Mother</h1>
-  <p>Mother is the voice you will hear in the earpiece. She will answer any questions about safety, tell you about the project, and then get to know you. Her questions are direct; you can pass on any of them. About ten minutes.</p>
+  <p>Mother is the voice you will hear in the earpiece. She will tell you about the project, answer your questions, and then get to know you. Her questions are direct; you can pass on any of them. About ten minutes.</p>
   <div id="talk-voice"></div>
-  <div class="two"><button class="ghost" data-back>Back</button><button class="ghost" data-finish>Finish for now</button></div>
+  <button class="ghost" data-finish>Finish for now</button>
 </section>
 
 <div id="live-home" hidden><div id="live">
@@ -242,18 +231,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const store = (() => { try { sessionStorage.setItem('_', '1'); return sessionStorage; } catch { return { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} }; } })();
 let info = null, token = new URLSearchParams(location.search).get('t') || null;
 const photos = {};
-const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-safety', 's-talk', 's-done'];
+const STEPS = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free', 's-talk', 's-done'];
 const FORM = ['s-intro', 's-about', 's-consent', 's-face', 's-photos', 's-free'];
 
 function show(id, how) {
-  if (token && FORM.includes(id)) id = 's-safety';   // once signed up, the form is done: back goes to safety
+  if (token && FORM.includes(id)) id = info?.voice ? 's-talk' : 's-done';   // once signed up, the form is done
   const was = STEPS.find((s) => !$(s).hidden);
   if (how !== 'pop' && was !== id) { try { history[how === 'replace' || !was ? 'replaceState' : 'pushState']({ step: id }, '', location.href); } catch {} }
-  if (id !== 's-safety' && typeof stopExplain === 'function' && playing) stopExplain();
   for (const s of STEPS) $(s).hidden = s !== id;
-  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-safety': 5, 's-talk': 6 }[id];
-  $('count').textContent = n ? `${n} of ${info?.voice === false ? 5 : 6}` : '';
-  // the conversation panel goes with whichever page is showing (one conversation across Safety and Talk)
+  const n = { 's-about': 1, 's-consent': 2, 's-face': 3, 's-photos': 3, 's-free': 4, 's-talk': 5 }[id];
+  $('count').textContent = n ? `${n} of ${info?.voice === false ? 4 : 5}` : '';
   if (id === 's-talk') $('talk-voice').append($('live'));
   scrollTo(0, 0);
   if (!token && id !== 's-done') store.setItem('step', id);
@@ -281,7 +268,6 @@ function check(what) {
 }
 addEventListener('popstate', (e) => { if (e.state?.step) show(e.state.step, 'pop'); });
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-back]')) { const here = STEPS.find((x) => !$(x).hidden); show({ 's-talk': 's-safety' }[here] || 's-safety'); }
   if (e.target.closest('[data-finish]')) finishNow();
 });
 document.querySelectorAll('[data-go]').forEach((b) => b.onclick = () => {
@@ -425,7 +411,7 @@ $('submit').onclick = async () => {
     if (!r.ok || d.error) throw Error(d.error || 'Something went wrong. Please try again.');
     token = d.token; store.clear();
     history.replaceState(null, '', '/signup/?t=' + encodeURIComponent(token));
-    renderSafety(); show('s-safety', 'replace');
+    afterSignup();
   } catch (err) { $('e-free').textContent = err.message === 'Failed to fetch' ? 'No connection. Check your signal and try again.' : err.message; b.disabled = false; b.textContent = 'Sign up'; }
 };
 function done(text, later) {
@@ -435,55 +421,11 @@ function done(text, later) {
   show('s-done');
 }
 
-// ---------- safety: tick each principle, fill in the limits (works with or without Mother) ----------
-let safety = { principles: {}, limits: {}, allergies: '' };
+// ---------- after signing up: straight to the conversation (safety is done with people in the space) ----------
 const sendWs = (o) => { if (ws?.readyState === 1) ws.send(JSON.stringify(o)); };
-const saveSafety = (body) => fetch('/signup/api/safety?t=' + encodeURIComponent(token), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
-function renderSafety() {
-  $('principles').innerHTML = (info.principles || []).map((x) => `<div class="pcard ${safety.principles[x.id] ? 'ticked' : ''}" id="pr-${x.id}"><div class="phead"><b>${esc(x.title)}</b>${info.explain ? `<button type="button" class="explain" data-x="${x.id}" aria-label="Hear Mother explain ${esc(x.title)}">▶ Explain</button>` : ''}</div><p>${esc(x.text)}</p>
-    <label class="check"><input type="checkbox" data-p="${x.id}" ${safety.principles[x.id] ? 'checked' : ''}> I understand</label></div>`).join('');
-  safetyState();
-}
-function safetyState() {
-  const ps = info.principles || [], ticked = ps.filter((x) => safety.principles[x.id]).length;
-  $('safety-next').disabled = ticked < ps.length;
-  $('safety-next').textContent = ticked < ps.length ? `Tick each one (${ps.length - ticked} to go)` : 'Next';
-}
-$('principles').addEventListener('change', (e) => {
-  const id = e.target.dataset.p; if (!id) return;
-  if (!e.target.checked) { e.target.checked = true; return; }   // once understood, it stays ticked
-  safety.principles[id] = true; $('pr-' + id).classList.add('ticked');
-  saveSafety({ principle: id }); sendWs({ type: 'ticked', id }); safetyState();
-});
-$('safety-next').onclick = async () => {
-  $('safety-next').disabled = true;
-  sendWs({ type: 'safetyDone' });
-  if (info.voice) show('s-talk'); else done("You're signed up. We'll email you to check a session with you. You can change when you're free any time.");
-};
-// "Explain": Mother's voice explains a principle (one, or all in turn). Optional; ticking works without it.
-const voice = new Audio(); let queue = [], playing = null;
-function explain(ids) {
-  stopExplain(); queue = ids.slice(); nextExplain();
-}
-function nextExplain() {
-  const id = queue.shift(); playing = id || null;
-  document.querySelectorAll('.explain').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.x === id)));
-  document.querySelectorAll('.pcard.now').forEach((el) => el.classList.remove('now'));
-  $('explain-all').textContent = id && $('explain-all').dataset.all ? '■ Stop' : '▶ Explain it to me';
-  if (!id) { delete $('explain-all').dataset.all; $('explain-all').textContent = '▶ Explain it to me'; return; }
-  const el = $('pr-' + id); el?.classList.add('now'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  voice.src = '/signup/api/explain?id=' + encodeURIComponent(id) + '&v=' + encodeURIComponent(info.explain?.[id] || Date.now());   // the version: a changed recording is always fetched fresh
-  voice.play().catch(() => { $('e-safety').textContent = 'The explanation could not play. Please read it instead.'; stopExplain(); });
-}
-function stopExplain() { queue = []; voice.pause(); playing = null; delete $('explain-all').dataset.all; nextExplain(); }
-voice.onended = () => setTimeout(nextExplain, 500);
-$('explain-all').onclick = () => { if ($('explain-all').dataset.all) return stopExplain(); explain((info.principles || []).map((x) => x.id)); $('explain-all').dataset.all = '1'; $('explain-all').textContent = '■ Stop'; };
-$('principles').addEventListener('click', (e) => { const b = e.target.closest('.explain'); if (!b) return; if (playing === b.dataset.x) stopExplain(); else explain([b.dataset.x]); });
-
-// Mother points at the part she is explaining
-function showPrinciple(x) {
-  document.querySelectorAll('.pcard.now').forEach((el) => el.classList.remove('now'));
-  const el = $('pr-' + x.id); if (el) { el.classList.add('now'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+function afterSignup() {
+  if (info.voice) show('s-talk', 'replace');
+  else done("You're signed up. We'll email you to check a session with you. You can change when you're free any time.");
 }
 
 // ---------- the conversation ----------
@@ -602,15 +544,11 @@ fetch('/signup/api/info').then((r) => r.json()).then(async (d) => {
   $('title').textContent = d.page.title || 'Take part'; $('intro').textContent = d.page.intro + (d.page.where ? ' Where: ' + d.page.where : '');
   $('consent').innerHTML = markdown(d.consent); renderFree();
   if (!d.voice) $('li-talk').hidden = true;
-  $('explain-all').hidden = !d.explain;
   if (token) {   // came back with their link
     const me = await fetch('/signup/api/me?t=' + encodeURIComponent(token)).then((r) => r.json());
     if (!me.error) {
-      if (me.safety) safety = { principles: Object.fromEntries(Object.keys(me.safety.principles || {}).map((k) => [k, true])), limits: me.safety.limits || {}, allergies: me.safety.allergies || '' };
-      renderSafety();
-      const started = Object.keys(safety.principles).length, allTicked = !(info.principles || []).some((x) => !safety.principles[x.id]);
-      if (!allTicked) { show('s-safety', 'replace'); if (!started) $('signed-line').textContent = `Welcome back, ${me.name}.`; else $('signed-line').hidden = true; }
-      else if (me.voice) { show('s-talk', 'replace'); if (me.finished) $('talk-start').textContent = 'Talk again'; $('talk-sessions-link').href = '/signup/book?t=' + encodeURIComponent(token); $('talk-sessions').hidden = false; }
+      $('signed-line').textContent = `Welcome back, ${me.name}.`;
+      if (me.voice) { show('s-talk', 'replace'); if (me.finished) $('talk-start').textContent = 'Talk again'; $('talk-sessions-link').href = '/signup/book?t=' + encodeURIComponent(token); $('talk-sessions').hidden = false; }
       else done(`You're signed up, ${me.name}.`);
       return;
     }

@@ -141,7 +141,7 @@ class SignupVoice {
         fallback: (message) => { this.log('signup_talk_error', { who: s.name, error: message }); send({ type: 'error', text: 'The connection to Mother dropped. Please try again.' }); end('error: ' + message); },
         log: (type, data) => { if (/error|reconnect|goaway/.test(type)) this.log('signup_' + type, { who: s.name, ...data }); },
       } });
-    agent.onReady = () => { send({ type: 'ready' }); agent.respond('start', '[They have just read and ticked the safety principles, and pressed Start. They are listening. Begin.]'); };
+    agent.onReady = () => { send({ type: 'ready' }); agent.respond('start', '[They have just signed up and pressed Start. They are listening. Begin.]'); };
     this.live.add(agent);
     this.log('signup_talk_start', { who: s.name });
     ws.on('message', (data, isBinary) => {

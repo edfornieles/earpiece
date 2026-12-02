@@ -92,7 +92,7 @@ export class Talk extends DurableObject {
         fallback: () => { send({ type: 'error', text: 'The connection to Mother dropped. Please try again.' }); end('error'); },
         log: () => {},
       } });
-    agent.onReady = () => { send({ type: 'ready' }); agent.respond('start', '[They have just read and ticked the safety principles, and pressed Start. They are listening. Begin.]'); };
+    agent.onReady = () => { send({ type: 'ready' }); agent.respond('start', '[They have just signed up and pressed Start. They are listening. Begin.]'); };
 
     const safety = async (patch, ev) => {
       const q = await person(env, token); if (!q) return;

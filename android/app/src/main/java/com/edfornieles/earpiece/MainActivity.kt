@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var number: TextView
     private lateinit var colourName: TextView
     private lateinit var linkLine: TextView
+    private lateinit var wifiLine: TextView
     private lateinit var headsetLine: TextView
     private lateinit var batteryLine: TextView
     private lateinit var whoLine: TextView
@@ -54,6 +55,7 @@ class MainActivity : Activity() {
     private lateinit var slotGrid: GridLayout
     private var lastTouch = System.currentTimeMillis()
     private var pinnedOnce = false
+    private var wifiAt = 0L
 
     private val BG = Color.rgb(11, 11, 11)
     private val FG = Color.rgb(232, 230, 225)
@@ -144,6 +146,7 @@ class MainActivity : Activity() {
                 AudioService.connected -> "● Connected to the control room"
                 else -> "○ " + AudioService.status.replaceFirstChar { it.uppercase() }
             }, if (AudioService.connected) OK else WARN)
+            if (System.currentTimeMillis() - wifiAt > 1000) { wifiAt = System.currentTimeMillis(); showWifi() }
 
             val expected = Config.expectedHeadset(this@MainActivity)
             when {
@@ -170,6 +173,34 @@ class MainActivity : Activity() {
             if (slotGrid.tag != slot) { slotGrid.tag = slot; paintSlots(slot) }
             ui.postDelayed(this, 60)
         }
+    }
+
+    /** Wi-Fi: whether the phone is on Wi-Fi, how strong the signal is, which band, and the link speed. */
+    @Suppress("DEPRECATION")
+    private fun showWifi() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val caps = if (Build.VERSION.SDK_INT >= 23) cm.getNetworkCapabilities(cm.activeNetwork) else null
+            val onWifi = if (Build.VERSION.SDK_INT >= 23) caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true
+                else cm.activeNetworkInfo?.type == android.net.ConnectivityManager.TYPE_WIFI
+            if (!onWifi) {
+                val other = if (caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true) " (using mobile data)" else ""
+                line(wifiLine, "○ Not on Wi-Fi$other", WARN); return
+            }
+            val info = (applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).connectionInfo
+            val rssi = info.rssi
+            if (rssi <= -127 || rssi == 0) { line(wifiLine, "● Wi-Fi connected", OK); return }
+            val (bars, word) = when {
+                rssi >= -55 -> 4 to "excellent"
+                rssi >= -67 -> 3 to "good"
+                rssi >= -75 -> 2 to "fair"
+                else -> 1 to "weak"
+            }
+            val meter = "▮".repeat(bars) + "▯".repeat(4 - bars)
+            val band = when (info.frequency) { in 2400..2500 -> " · 2.4 GHz"; in 4900..5900 -> " · 5 GHz"; in 5925..7125 -> " · 6 GHz"; else -> "" }
+            val speed = if (info.linkSpeed > 0) " · ${info.linkSpeed} Mbps" else ""
+            line(wifiLine, "Wi-Fi $meter $word ($rssi dBm)$band$speed", when (bars) { 4, 3 -> OK; 2 -> FG; else -> WARN })
+        } catch (_: Exception) { line(wifiLine, "Wi-Fi: unknown", DIM) }
     }
 
     private fun line(t: TextView, s: String, c: Int) { if (t.text != s) t.text = s; t.setTextColor(c) }
@@ -232,6 +263,8 @@ class MainActivity : Activity() {
         status.addView(colourName)
         status.addView(gap(26))
         linkLine = text("", 16f); status.addView(linkLine, LinearLayout.LayoutParams(-1, -2))
+        status.addView(gap(6))
+        wifiLine = text("", 14f, DIM); status.addView(wifiLine, LinearLayout.LayoutParams(-1, -2))
         status.addView(gap(10))
         headsetLine = text("", 16f); status.addView(headsetLine, LinearLayout.LayoutParams(-1, -2))
         status.addView(gap(10))

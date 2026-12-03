@@ -1,5 +1,7 @@
 package com.edfornieles.earpiece
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +9,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
@@ -415,6 +419,22 @@ class AudioService : Service() {
         AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET,
         AudioDeviceInfo.TYPE_BLE_HEADSET)
 
+    // The name shown in the phone's Bluetooth settings: the one the team gave it (e.g. "P3") if renamed there,
+    // otherwise the earbuds' own name. Android keeps a rename as an alias (Android 11+), which apps read only
+    // with Bluetooth permission; without it we fall back to the earbuds' own name.
+    @SuppressLint("MissingPermission")
+    private fun headsetLabel(d: AudioDeviceInfo): String {
+        val own = d.productName?.toString() ?: ""
+        if (Build.VERSION.SDK_INT < 30) return own
+        val addr = d.address
+        if (addr.isNullOrEmpty()) return own
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return own
+        return try {
+            val bm = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+            bm.adapter?.bondedDevices?.firstOrNull { it.address.equals(addr, ignoreCase = true) }?.alias?.takeIf { it.isNotBlank() } ?: own
+        } catch (_: Exception) { own }
+    }
+
     private fun watchHeadset() {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val check = Runnable {
@@ -425,7 +445,7 @@ class AudioService : Service() {
             else if (am.mode != AudioManager.MODE_NORMAL) { clearRoute(am); am.mode = AudioManager.MODE_NORMAL }
             val routed = track?.routedDevice?.takeIf { it.type in headsetTypes }
             val now = routed != null
-            val name = routed?.productName?.toString() ?: ""
+            val name = routed?.let { headsetLabel(it) } ?: ""
             if (now != headset || name != headsetName) {
                 headset = now; headsetName = name
                 sendJson(JSONObject().put("type", "headset").put("connected", now).put("name", name).put("mic", if (earbudMic) "earbuds" else "phone"))

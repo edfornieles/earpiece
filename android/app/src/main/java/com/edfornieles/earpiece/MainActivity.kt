@@ -80,12 +80,16 @@ class MainActivity : Activity() {
         Config.parse(link)?.let { Config.save(this, it); restartService() }
     }
 
+    private var askedPermissions = false
+
     private fun route() {
         if (Config.load(this) == null) { show(settings); return }
         val needed = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
+        if (Build.VERSION.SDK_INT >= 31) needed += Manifest.permission.BLUETOOTH_CONNECT   // to show the headset by the name given in Bluetooth settings
         val missing = needed.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) { requestPermissions(missing.toTypedArray(), 1); return }
+        // The microphone is required; optional ones (notifications, Bluetooth names) are asked once and may be refused.
+        if (missing.isNotEmpty() && (!askedPermissions || Manifest.permission.RECORD_AUDIO in missing)) { askedPermissions = true; requestPermissions(missing.toTypedArray(), 1); return }
         startService()
         if (!inSettings()) show(status)
     }

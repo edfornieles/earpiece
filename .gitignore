@@ -49,3 +49,4 @@ server/welcome-email.txt
 server/protocols.json
 server/sequences.json
 server/sequences.json.tmp
+server/mothers.json

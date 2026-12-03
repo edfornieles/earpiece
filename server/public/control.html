@@ -186,6 +186,8 @@
   .arr .t { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; }
   .arr .t b { font-weight:500; } .arr .t b span { color:#e3c45a; margin-right:6px; }
   .arr .row button, .arr .row select { padding:6px 9px; font-size:13px; white-space:nowrap; }
+  #mother { font:inherit; font-size:13px; color:inherit; background:#101010; border:1px solid var(--line); border-radius:8px; padding:6px 8px; max-width:300px; }
+  #mother:disabled { opacity:1; border-color:var(--hot); }
   #startsession { background:var(--hot); border-color:var(--hot); font-weight:600; }
   header .rec.standby { color:var(--dim); } header .rec.standby::before { content:'○'; }
   .outside { font-size:12px; color:var(--dim); max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -235,6 +237,7 @@
   <div class="titlebox"><h1>Live desk <span id="mock" class="hint"></span></h1>
     <input id="stitle" placeholder="Name this session…" title="Session name — saved with the recordings"></div>
   <nav>
+    <select id="mother" title="Which Mother performs the session: chosen before it starts, fixed until it ends (Mother's brief page)" aria-label="Mother for the session"></select>
     <button id="startsession" title="Start recording: cameras, room mics, phones — with everything you've prepared">● Start session</button>
     <button id="endsession" title="Stop recording and save; go back to standby to prepare the next session">End session</button>
     <span id="outside" class="outside" hidden></span><!-- who is outside: on the Team page -->
@@ -653,7 +656,23 @@ $('cs-keysbtn').onclick = () => showKeys($('cs-keys').hidden);
 let keysWanted = false; try { keysWanted = localStorage.getItem('mother-keys') === '1'; } catch {}
 showKeys(keysWanted);
 $('endsession').onclick = () => { if (confirm('End this session? Recording stops, everything is saved and exported, and you go back to standby to prepare the next one. Phones reconnect by themselves.')) ws.send(JSON.stringify({ type: 'endSession' })); };
-$('startsession').onclick = () => { if (confirm(`Start recording${$('stitle').value ? ' “' + $('stitle').value + '”' : ''} now?`)) { $('stitle').blur(); ws.send(JSON.stringify({ type: 'startSession' })); } };
+// The four Mothers: the one chosen here (in standby) performs the whole next session, in her own voice.
+let mothersInfo = null;
+async function loadMothers() {
+  try {
+    const r = await fetch(`/api/mothers?k=${encodeURIComponent(KEY || '')}`); if (!r.ok) return; mothersInfo = await r.json();
+    const sel = mothersInfo.standby ? mothersInfo.next : mothersInfo.current;
+    $('mother').innerHTML = mothersInfo.mothers.map((m) => `<option value="${esc(m.id)}" ${m.id === sel ? 'selected' : ''}>${mothersInfo.standby ? 'Mother: ' : 'Performing: '}${esc(m.name)} · ${esc(m.voice)}</option>`).join('');
+    $('mother').disabled = !mothersInfo.standby;
+  } catch {}
+}
+$('mother').onchange = async () => {
+  const r = await fetch(`/api/mothers?k=${encodeURIComponent(KEY || '')}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'choose', id: $('mother').value }) });
+  const d = await r.json().catch(() => ({})); if (d.error) toast(d.error); else toast(`${d.mothers.find((m) => m.id === d.next).name} will perform the next session.`);
+  loadMothers();
+};
+loadMothers(); setInterval(loadMothers, 15000);
+$('startsession').onclick = () => { if (confirm(`Start recording${$('stitle').value ? ' “' + $('stitle').value + '”' : ''} now, performed by ${$('mother').selectedOptions[0]?.textContent.replace(/^Mother: /, '') || 'the chosen Mother'}?`)) { $('stitle').blur(); ws.send(JSON.stringify({ type: 'startSession' })); } };
 function applyMode() {
   const sb = !!info?.standby;
   document.body.classList.toggle('standby', sb);
@@ -708,6 +727,7 @@ function connect() {
     if (m.type === 'arrival') { toast(`New arrival: #${m.person.number} ${m.person.name}`); ping(); }
     if (m.type === 'cameras') renderCams(m.list);
     if (m.type === 'room') renderRoom(m.room);
+    if (m.type === 'mothers') loadMothers();
     if (m.type === 'sessionStarting') toast('Starting the session — recording in a few seconds…');
     if (m.type === 'sessionEnding') { toast('Saving this session — a new one starts in a few seconds…'); for (const p of people.values()) { p.lines = []; } }
     if (m.type === 'marked') toast(`Marker at ${m.t}s: ${m.text}`);

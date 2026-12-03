@@ -82,7 +82,8 @@ let settings = { voices: {}, styles: {} };
 try { settings = { voices: {}, styles: {}, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')) }; } catch {}
 const saveSettings = () => fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
 let MAX_PHONES = Math.max(INITIAL_PHONE_COUNT, Math.min(65535, Math.floor(Number(settings.phoneCount) || 0)));
-const voiceOf = (id) => sessions.get(Number(id))?.debrief?.voice || settings.voices[id] || ai.VOICES[0].name;
+// The session's Mother sets the voice for every phone (a debrief keeps its own interviewer voice).
+const voiceOf = (id) => sessions.get(Number(id))?.debrief?.voice || mothers.get(motherNow())?.voice || settings.voices[id] || ai.VOICES[0].name;
 const styleOf = (id) => { const d = sessions.get(Number(id))?.debrief; return d ? { emotion: d.emotion || 'neutral', pitch: 0, speed: 1 } : { emotion: 'neutral', pitch: 0, speed: 1, ...(settings.styles[id] || {}) }; };
 
 // ---------- session folder ----------
@@ -103,6 +104,12 @@ const saveSession = () => fs.writeFileSync(path.join(SESSION_DIR, STANDBY ? 'nex
 const prepared = (() => { try { return JSON.parse(fs.readFileSync(path.join(NEXT_DIR, 'next.json'), 'utf8')); } catch { return null; } })();
 if (prepared) for (const k of ['title', 'notes', 'documents', 'program', 'caregiver', 'actions']) if (prepared[k]) session[k] = prepared[k];
 if (!STANDBY && session.actions) session.actions = session.actions.map((a) => ({ ...a, runs: [] }));   // rehearsals in standby do not count
+// The four Mothers (mothers.js). The one chosen in standby performs the whole of the next session: it is fixed when
+// recording starts. In standby, rehearsals use the Mother chosen for the next session.
+const { Mothers } = require('./mothers');
+const mothers = new Mothers(path.join(__dirname, 'mothers.json'), { voices: () => ai.VOICES.map((v) => v.name) });
+if (!STANDBY) session.mother = mothers.next;
+const motherNow = () => (STANDBY ? mothers.next : session.mother) || mothers.next;
 let adopted = false;
 if (!STANDBY && fs.existsSync(NEXT_DIR)) {   // a new recording takes over the prepared documents and people
   try {
@@ -1608,6 +1615,22 @@ const server = http.createServer(async (req, res) => {
       }catch(e){return json(res,{error:e.message},400);}
     }
     if (p === '/api/setup') return json(res, { instance: T0, name: stamp, standby: STANDBY, title: session.title, notes: session.notes || '', documents: session.documents || [], brief: readBrief(), program: session.program || null, maxPhones: MAX_PHONES });
+    // The four Mothers: their briefs and voices, which one performs the next session, and the one performing now.
+    const mothersView = () => ({ instance: T0, standby: STANDBY, shared: readBrief(), next: mothers.next, current: STANDBY ? null : session.mother,
+      mothers: mothers.list.map((m) => ({ ...m, changed: m.brief !== mothers.defaults(m.id)?.brief })), voices: ai.VOICES.map((v) => v.name) });
+    if (p === '/api/mothers' && req.method === 'GET') return json(res, mothersView());
+    if (p === '/api/mothers' && req.method === 'POST') {
+      try {
+        const d = await readSetupBody(req);
+        if (d.op === 'choose') {   // the Mother for the next session; the one recording now does not change
+          if (!STANDBY) throw new Error('A session is running with ' + (mothers.get(session.mother)?.name || 'its Mother') + '. Choose the next one after ending it.');
+          mothers.choose(d.id); logEvent('mother_chosen', { mother: d.id }); toControls({ type: 'mothers' });
+        } else if (d.op === 'save') { mothers.save(d.id, d); logEvent('mother_saved', { mother: d.id }); toControls({ type: 'mothers' }); }
+        else if (d.op === 'reset') { const def = mothers.defaults(d.id); if (!def) throw new Error('There is no such Mother.'); mothers.save(d.id, { brief: def.brief }); toControls({ type: 'mothers' }); }
+        else throw new Error('Unknown request.');
+        return json(res, mothersView());
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
     if (['/api/session-meta', '/api/brief'].includes(p) && req.method === 'POST') {
       try {
         const d = await readSetupBody(req);
@@ -1761,7 +1784,7 @@ const server = http.createServer(async (req, res) => {
         return { name: d, title: s.title || '', start: s.start_iso, participants: (s.participants || []).map((x) => x.name || `Phone ${x.phone}`), duration: s.exports?.duration || null, cameras: (s.cameras || []).length, live: d === stamp, caregiver: s.caregiver?.name || '', actions: (s.actions || []).map((a) => a.snapshot?.title).filter(Boolean) };
       }));
     }
-    if (p === '/api/status') return json(res, { phonesConnected: [...sessions.values()].filter((t) => t.ws && t.ws.readyState === 1).map((t) => t.id), program: session.program ? { title: session.program.snapshot.title, status: programRunner.view().status } : null, launch: launcher.status(), standby: STANDBY, name: stamp, title: session.title || '', caregiver: session.caregiver?.name || null, action: runningAction()?.snapshot.title || null, since: session.start_iso, monitorKey: MONITOR_KEY, observer:{enabled:roomObserver.enabled,busy:roomObserver.busy,cameraId:roomObserver.cameraId} });
+    if (p === '/api/status') return json(res, { phonesConnected: [...sessions.values()].filter((t) => t.ws && t.ws.readyState === 1).map((t) => t.id), program: session.program ? { title: session.program.snapshot.title, status: programRunner.view().status } : null, launch: launcher.status(), standby: STANDBY, mother: motherNow(), name: stamp, title: session.title || '', caregiver: session.caregiver?.name || null, action: runningAction()?.snapshot.title || null, since: session.start_iso, monitorKey: MONITOR_KEY, observer:{enabled:roomObserver.enabled,busy:roomObserver.busy,cameraId:roomObserver.cameraId} });
     if (p === '/api/trash') return json(res, { items: readTrash().reverse().map((t) => ({ id: t.id, kind: t.kind, label: t.label, size: t.size, at: t.at, count: t.moves.length })) });
     if (req.method === 'POST' && ['/api/trash-restore', '/api/trash-purge', '/api/delete-session', '/api/delete-registration'].includes(p)) {
       let body = ''; for await (const c of req) body += c;
@@ -2146,7 +2169,7 @@ function endLive(phones, why) {
 }
 function liveInstructions() {
   let brief = ''; try { brief = fs.readFileSync(BRIEF_FILE, 'utf8'); } catch {}
-  return `${brief}\n---${LIVE_RULES}\n\n${roomBriefing()}${protocolsNow()}${rulesInPlay()}`;
+  return `${brief}${mothers.character(motherNow())}\n---${LIVE_RULES}\n\n${roomBriefing()}${protocolsNow()}${rulesInPlay()}`;
 }
 function startLive(s, { provider = 'openai', instructions = null, opening = null } = {}) {
   const canSpeak = () => !closing && s.ws?.readyState===1 && !s.waiting && !s.hidden &&
@@ -2233,7 +2256,7 @@ function systemPrompt(s) {
   if (s.debrief) return debrief.interviewerPrompt({ name: s.name, guide: s.debrief.guide, dossier: s.debrief.dossier, minutes: s.debrief.minutes });
   let brief = ''; try { brief = fs.readFileSync(BRIEF_FILE, 'utf8'); } catch {}
   const el = Math.floor((Date.now() - (s.startedAt || Date.now())) / 1000);
-  return `${brief}\n\n---\nParticipant's name: ${s.name || 'unknown'}. Time since they started: ${Math.floor(el / 60)}m ${el % 60}s.\n` +
+  return `${brief}${mothers.character(motherNow())}\n\n---\nParticipant's name: ${s.name || 'unknown'}. Time since they started: ${Math.floor(el / 60)}m ${el % 60}s.\n` +
     `Lines in square brackets are stage information from the system, not speech. ` +
     `Lines marked as the human director are things a person in the control room said to the participant directly; stay consistent with them.\n\n` + roomBriefing() + roomObserver.prompt() + protocolsNow() + (rulesOf(s) ? `\n\nWhat this person asked for when they signed up. Firm rules; never break them: ${rulesOf(s)}` : '');
 }
@@ -2600,7 +2623,7 @@ const scoreRunner = new ScoreRunner({
     let file = ''; try { const dir = path.join(SESSION_DIR, 'looks'); fs.mkdirSync(dir, { recursive: true }); file = `looks/describing-${id}-${clock().replace('.', '_')}.jpg`; fs.writeFileSync(path.join(SESSION_DIR, file), grid?.jpeg || close || ref?.jpeg || Buffer.alloc(0)); } catch {}
     return { images, about: about.join(' '), notes, file };
   },
-  write: (images, system, user, opts) => ai.write(images, system + rulesInPlay(), user, opts),
+  write: (images, system, user, opts) => ai.write(images, system + mothers.character(motherNow(), { forScore: true }) + rulesInPlay(), user, opts),
   speak: (id, text, title) => {
     const s = sessions.get(id); if (!s?.ws || s.cut) return;
     const turn = ++s.turn, u = ++U;

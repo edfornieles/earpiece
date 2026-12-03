@@ -72,12 +72,20 @@
   }
   const edited = () => { dirty = true; $('save').disabled = false; $('state').textContent = 'Unsaved changes'; };
   for (const id of ['brief', 'name', 'motto']) $(id).oninput = edited;
-  $('voice').onchange = edited;
+  // The voice saves as soon as it is chosen (any unsaved text stays as it is).
+  $('voice').onchange = async () => {
+    const id = sel, voice = $('voice').value;
+    try {
+      d = await api('mothers', { instance: d.instance, op: 'save', id, voice });
+      paintTabs(); toast(`${d.mothers.find((m) => m.id === id).name} now speaks with ${voice}.`);
+      if (!dirty) $('state').textContent = 'Saved';
+    } catch (e) { toast('Could not save the voice: ' + e.message); }
+  };
   $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) open(b.dataset.id); };
   function open(id) { if (id === sel) return true; if (dirty && !confirm('Leave this Mother without saving your changes?')) return false; sel = id; paintTabs(); paintEditor(); return true; }
   $('save').onclick = async () => {
     $('save').disabled = true; $('state').textContent = 'Saving…';
-    try { d = await api('mothers', { instance: d.instance, op: 'save', id: sel, brief: $('brief').value, name: $('name').value, motto: $('motto').value, voice: $('voice').value }); paintTabs(); paintEditor(); }
+    try { d = await api('mothers', { instance: d.instance, op: 'save', id: sel, brief: $('brief').value, name: $('name').value, motto: $('motto').value }); paintTabs(); paintEditor(); }
     catch (e) { $('state').textContent = 'Could not save: ' + e.message; $('save').disabled = false; }
   };
   $('reset').onclick = async () => {

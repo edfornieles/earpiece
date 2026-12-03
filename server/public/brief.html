@@ -17,8 +17,8 @@
 /* the four briefs */
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
 .tabs button{padding:8px 14px;border-radius:999px}
-.tabs button[aria-selected=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
-.tabs button .dot{color:var(--hot)}
+.tabs button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tabs button .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--hot);margin-left:8px;vertical-align:middle}
 .ed{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px;align-items:start}
 .ed textarea,.shared textarea{width:100%;font-size:16px;line-height:1.55;padding:16px 18px;resize:vertical;background:#111;color:var(--fg);border:1px solid var(--line);border-radius:10px}
 .ed textarea{min-height:46vh}.shared textarea{min-height:30vh}
@@ -69,13 +69,13 @@
   const toast = (m) => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 4000); };
 
   function paintPick() {
-    $('pick').innerHTML = d.mothers.map((m) => `<button type="button" data-id="${esc(m.id)}" aria-pressed="${d.standby && m.id === d.next}" class="${m.id === d.current ? 'now' : ''}" ${d.standby ? '' : 'disabled'}><b>${esc(m.name)}</b><i>“${esc(m.motto)}”</i><small>${esc(m.voice)}</small></button>`).join('');
+    $('pick').innerHTML = d.mothers.map((m) => `<button type="button" data-id="${esc(m.id)}" aria-pressed="${d.standby && m.id === d.next}" class="${m.id === d.current ? 'now' : ''}"><b>${esc(m.name)}</b><i>“${esc(m.motto)}”</i><small>${esc(m.voice)}</small></button>`).join('');
     const now = d.mothers.find((m) => m.id === d.current);
     $('pick-lead').textContent = d.standby ? 'Choose the Mother for the next session. She is fixed when recording starts and holds until the session ends.'
       : `A session is recording: ${now ? now.name : 'its Mother'} performs it. You can choose the next session's Mother once it ends.`;
   }
   function paintTabs() {
-    $('tabs').innerHTML = d.mothers.map((m) => `<button type="button" role="tab" data-id="${esc(m.id)}" aria-selected="${m.id === sel}">${esc(m.name)}${m.id === (d.current || d.next) ? ' <span class="dot">●</span>' : ''}</button>`).join('');
+    $('tabs').innerHTML = d.mothers.map((m) => `<button type="button" role="tab" data-id="${esc(m.id)}" aria-selected="${m.id === sel}" aria-pressed="${m.id === sel}">${esc(m.name)}${m.id === (d.current || d.next) ? '<span class="dot" title="Performs the next session"></span>' : ''}</button>`).join('');
   }
   function paintEditor() {
     const m = d.mothers.find((x) => x.id === sel); if (!m) return;
@@ -94,9 +94,12 @@
   const edited = () => { dirty = true; $('save').disabled = false; $('state').textContent = 'Unsaved changes'; };
   for (const id of ['brief', 'name', 'motto']) $(id).oninput = edited;
   $('voice').onchange = edited;
-  $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (!b || b.dataset.id === sel) return; if (dirty && !confirm('Leave this Mother without saving your changes?')) return; sel = b.dataset.id; paintTabs(); paintEditor(); };
+  $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) open(b.dataset.id); };
+  function open(id) { if (id === sel) return true; if (dirty && !confirm('Leave this Mother without saving your changes?')) return false; sel = id; paintTabs(); paintEditor(); return true; }
   $('pick').onclick = async (e) => {
-    const b = e.target.closest('button'); if (!b || !d.standby || b.dataset.id === d.next) return;
+    const b = e.target.closest('button'); if (!b) return;
+    if (!open(b.dataset.id)) return;
+    if (!d.standby || b.dataset.id === d.next) return;
     try { d = await api('mothers', { instance: d.instance, op: 'choose', id: b.dataset.id }); paintPick(); paintTabs(); toast(`${d.mothers.find((m) => m.id === d.next).name} will perform the next session.`); } catch (err) { toast(err.message); }
   };
   $('save').onclick = async () => {

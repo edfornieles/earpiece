@@ -3024,7 +3024,10 @@ wss.on('connection', (ws, req) => {
   ws.on('message', () => { ws.heardAt = Date.now(); });
 
   const who = access.check(req);
-  if (who.blocked) { ws.close(4003, who.blocked); return; }
+  // Privacy mode shuts out outsiders, not the studio's own phones: the Mother app (only it sends a device id)
+  // with the phone key still connects through the public address. Desks and browser pages stay blocked.
+  const studioPhone = role === 'phone' && key === PHONE_KEY && !!u.searchParams.get('did');
+  if (who.blocked && !(who.blocked === 'private' && studioPhone)) { ws.close(4003, who.blocked); return; }
   ws.remote = !!who.remote; ws.role = role; ws.owner = !!who.owner; ws.who = who.director ? { email: who.email, name: who.name, owner: !!who.owner } : null; ws.since = Date.now();
   const keyed = !who.needsLogin;
   if (role === 'control' && (who.director || (keyed && key === CONTROL_KEY))) {

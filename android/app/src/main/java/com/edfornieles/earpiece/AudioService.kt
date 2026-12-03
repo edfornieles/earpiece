@@ -52,6 +52,7 @@ import kotlin.math.sqrt
 class AudioService : Service() {
 
     companion object {
+        const val SLOT_TAKEN = "this slot was taken by another phone"
         const val WIRE_RATE = 24000
         const val ACTION_STOP = "stop"
         const val ACTION_TEST = "test"           // a chime in the headset, to check the right earbuds are connected
@@ -193,11 +194,13 @@ class AudioService : Service() {
         val url = cfg.base.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") +
             "/ws?role=phone&k=${cfg.key}&device=${cfg.device}&did=${Config.deviceId(this)}"
         status = "connecting…"
+        ws?.cancel()   // never keep two connections: an old one would be replaced by Mother and report "slot taken"
         ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             private var receivedSamples = 0L
             private var lastReceipt = 0L
 
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (webSocket !== ws) return   // events from an old, replaced connection are ignored
                 retry = 0; connected = true; status = "connected"
                 sendJson(JSONObject().put("type", "caps").put("jitterBuffer", true))   // lets the server send speech further ahead
                 sendJson(JSONObject().put("type", "headset").put("connected", headset).put("name", headsetName).put("mic", if (earbudMic) "earbuds" else "phone"))
@@ -205,6 +208,7 @@ class AudioService : Service() {
                 if (record?.recordingState == AudioRecord.RECORDSTATE_RECORDING) sendJson(JSONObject().put("type", "hello"))
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (webSocket !== ws) return
                 val m = try { JSONObject(text) } catch (_: Exception) { return }
                 when (m.optString("type")) {
                     "welcome" -> {
@@ -233,6 +237,7 @@ class AudioService : Service() {
                 }
             }
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (webSocket !== ws) return
                 val bb = bytes.asByteBuffer().order(ByteOrder.LITTLE_ENDIAN)
                 val s = ShortArray(bb.remaining() / 2)
                 bb.asShortBuffer().get(s)
@@ -268,9 +273,11 @@ class AudioService : Service() {
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                dropped(when (code) { 4000 -> "this slot was taken by another phone"; 4001 -> status; else -> null })
+                if (webSocket !== ws) return
+                dropped(when (code) { 4000 -> SLOT_TAKEN; 4001 -> status; else -> null })
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket !== ws) return
                 lastError = (t.message ?: t.javaClass.simpleName).take(80)
                 dropped(null)
             }
@@ -281,6 +288,9 @@ class AudioService : Service() {
         connected = false
         if (stopping) return
         status = msg ?: ("reconnecting… " + (lastError ?: ""))
+        // Slot taken: often a stale double connection after a network drop, so try again, slowly (two phones
+        // really set to the same number would take turns every 20 s, which the desk shows).
+        if (msg == SLOT_TAKEN) { status = "$SLOT_TAKEN, trying again in 20 s"; main.postDelayed({ if (!connected) connect() }, 20000); return }
         if (msg != null) return
         retry++
         main.postDelayed({ connect() }, min(5000L, 500L * retry))

@@ -163,6 +163,9 @@ async function sync(request, env, url, path) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname, asset = (p, headers = {}) => env.ASSETS.fetch(new Request(new URL(p, url), request)).then((r) => { const h = new Headers(r.headers); for (const [k, v] of Object.entries(headers)) h.set(k, v); return new Response(r.body, { status: r.status, headers: h }); });
+    // The route (mother.edfornieles.com/signup*) also catches Mother's own pages that start with "signup",
+    // such as the desk's /signups list: pass those straight through to the Mac.
+    if (path !== '/signup' && !path.startsWith('/signup/') && !path.startsWith('/signup-api/')) return fetch(request);
     try {
       if (path === '/signup') return Response.redirect(new URL('/signup/' + url.search, url), 301);
       if (path === '/signup/') return asset('/signup.html', { 'cache-control': 'no-store' });

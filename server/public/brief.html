@@ -1,0 +1,111 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mother's brief — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+.mb{max-width:1240px;margin:auto;padding:0 28px 60px}
+.mb h2{font-size:20px;letter-spacing:-.02em;margin:34px 0 6px}
+.mb .lead{color:var(--dim);margin:0 0 16px;max-width:760px}
+/* the four briefs */
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.tabs button{padding:8px 14px;border-radius:999px}
+.tabs button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tabs button .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--hot);margin-left:8px;vertical-align:middle}
+.ed{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:22px;align-items:start}
+.ed textarea,.shared textarea{width:100%;font-size:16px;line-height:1.55;padding:16px 18px;resize:vertical;background:#111;color:var(--fg);border:1px solid var(--line);border-radius:10px}
+.ed textarea{min-height:46vh}.shared textarea{min-height:30vh}
+.side label{display:block;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin:0 0 6px}
+.side input,.side select{width:100%;font:inherit;color:var(--fg);background:#111;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 16px}
+.side .hear{width:100%;margin:-8px 0 16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:14px}
+.state{font-size:14px;color:var(--dim)}
+@media (max-width:900px){.ed{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.mb{padding:0 16px 40px}}
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Scores</div><h1>Mother's brief</h1><p>Four Mothers. The one chosen on the live desk before a session starts performs the whole session, on every phone, in every score and when Mother directs freely, in her own voice.</p></div></header>
+<main class="mb">
+  <h2>The four Mothers</h2>
+  <p class="lead">Each Mother's character: what she wants, how she sounds, her blind spot. In a score, the score still decides what happens and when; the Mother decides how and why. Changes apply to her next lines, also mid-session.</p>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <div class="ed">
+    <div><label class="eyebrow" for="brief">Her brief</label><textarea id="brief" spellcheck="false"></textarea>
+      <div class="row"><button class="primary" id="save" disabled>Save</button><button id="reset" title="Put back the brief this Mother started with">Back to the original</button><span id="state" class="state" aria-live="polite">Loading…</span></div></div>
+    <div class="side">
+      <label for="name">Name</label><input id="name" maxlength="60">
+      <label for="motto">In her words</label><input id="motto" maxlength="200">
+      <label for="voice">Voice</label><select id="voice"></select>
+      <button class="hear" id="hear" type="button">▶ Hear this voice</button>
+      <p class="hint">The voice is used on every phone for the whole session, in place of the voices set per phone.</p>
+    </div>
+  </div>
+
+  <h2>Shared by all four</h2>
+  <p class="lead">How Mother speaks and her limits, whichever Mother she is. Each Mother's character is added to this.</p>
+  <div class="shared"><textarea id="shared" spellcheck="false" aria-label="The shared brief"></textarea>
+    <div class="row"><button class="primary" id="save-shared" disabled>Save</button><span id="state-shared" class="state" aria-live="polite"></span></div></div>
+  <audio id="audio" hidden></audio>
+</main>
+<div id="toast" role="status"></div>
+<script>
+(() => {
+  const KEY = new URLSearchParams(location.search).get('k') || '';
+  const q = (p) => `${p}${p.includes('?') ? '&' : '?'}k=${encodeURIComponent(KEY)}`;
+  const api = async (p, body) => { const r = await fetch(q('/api/' + p), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); const d = await r.json().catch(() => ({ error: 'The server could not complete this request.' })); if (!r.ok || d.error) throw new Error(d.error || 'Request failed.'); return d; };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let d = null, sel = null, dirty = false, dirtyShared = false;
+  const toast = (m) => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 4000); };
+
+  function paintTabs() {
+    $('tabs').innerHTML = d.mothers.map((m) => `<button type="button" role="tab" data-id="${esc(m.id)}" aria-selected="${m.id === sel}" aria-pressed="${m.id === sel}">${esc(m.name)}${m.id === (d.current || d.next) ? `<span class="dot" title="${d.current ? 'Performing this session' : 'Chosen for the next session (live desk)'}"></span>` : ''}</button>`).join('');
+  }
+  function paintEditor() {
+    const m = d.mothers.find((x) => x.id === sel); if (!m) return;
+    $('brief').value = m.brief; $('name').value = m.name; $('motto').value = m.motto;
+    $('voice').innerHTML = d.voices.map((v) => `<option ${v === m.voice ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    $('reset').disabled = !m.changed; dirty = false; $('save').disabled = true; $('state').textContent = 'Saved';
+  }
+  async function load(keepEdits) {
+    try {
+      d = await api('mothers'); sel ||= d.current || d.next;
+      paintTabs();
+      if (!keepEdits || !dirty) paintEditor();
+      if (!dirtyShared) { $('shared').value = d.shared; $('state-shared').textContent = 'Saved'; }
+    } catch (e) { $('state').textContent = e.message; }
+  }
+  const edited = () => { dirty = true; $('save').disabled = false; $('state').textContent = 'Unsaved changes'; };
+  for (const id of ['brief', 'name', 'motto']) $(id).oninput = edited;
+  // The voice saves as soon as it is chosen (any unsaved text stays as it is).
+  $('voice').onchange = async () => {
+    const id = sel, voice = $('voice').value;
+    try {
+      d = await api('mothers', { instance: d.instance, op: 'save', id, voice });
+      paintTabs(); toast(`${d.mothers.find((m) => m.id === id).name} now speaks with ${voice}.`);
+      if (!dirty) $('state').textContent = 'Saved';
+    } catch (e) { toast('Could not save the voice: ' + e.message); }
+  };
+  $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) open(b.dataset.id); };
+  function open(id) { if (id === sel) return true; if (dirty && !confirm('Leave this Mother without saving your changes?')) return false; sel = id; paintTabs(); paintEditor(); return true; }
+  $('save').onclick = async () => {
+    $('save').disabled = true; $('state').textContent = 'Saving…';
+    try { d = await api('mothers', { instance: d.instance, op: 'save', id: sel, brief: $('brief').value, name: $('name').value, motto: $('motto').value }); paintTabs(); paintEditor(); }
+    catch (e) { $('state').textContent = 'Could not save: ' + e.message; $('save').disabled = false; }
+  };
+  $('reset').onclick = async () => {
+    if (!confirm('Put back the brief this Mother started with? Your version of her brief is replaced (name, words and voice stay).')) return;
+    try { d = await api('mothers', { instance: d.instance, op: 'reset', id: sel }); paintEditor(); toast('Original brief restored.'); } catch (e) { toast(e.message); }
+  };
+  $('hear').onclick = () => {
+    const m = d.mothers.find((x) => x.id === sel), line = $('motto').value || m?.motto || 'Walk slowly to the far wall.';
+    $('audio').src = q('/api/preview?voice=' + encodeURIComponent($('voice').value) + '&text=' + encodeURIComponent(line));
+    $('audio').play().catch(() => toast('Could not play the voice.'));
+  };
+  $('shared').oninput = () => { dirtyShared = true; $('save-shared').disabled = false; $('state-shared').textContent = 'Unsaved changes'; };
+  $('save-shared').onclick = async () => {
+    $('save-shared').disabled = true; $('state-shared').textContent = 'Saving…';
+    const text = $('shared').value;
+    try { await api('brief', { instance: d.instance, text }); dirtyShared = $('shared').value !== text; $('state-shared').textContent = dirtyShared ? 'Unsaved changes' : 'Saved'; }
+    catch (e) { $('state-shared').textContent = 'Could not save: ' + e.message; } finally { $('save-shared').disabled = !dirtyShared; }
+  };
+  window.addEventListener('beforeunload', (e) => { if (dirty || dirtyShared) { e.preventDefault(); e.returnValue = ''; } });
+  load(); setInterval(() => load(true), 10000);
+})();
+</script>
+<script src="nav.js"></script></body></html>

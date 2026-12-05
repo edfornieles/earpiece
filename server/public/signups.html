@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign-up page — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+  .share { display:grid; grid-template-columns:minmax(180px,260px) minmax(0,1fr); gap:28px; align-items:start; }
+  @media (max-width:760px) { .share { grid-template-columns:minmax(0,1fr); } }
+  .share .qr { background:#fff; padding:10px; aspect-ratio:1; max-width:260px; } .share .qr svg { width:100%; height:100%; display:block; }
+  .share code { display:block; font-size:22px; font-weight:700; letter-spacing:-.02em; overflow-wrap:anywhere; margin:4px 0 14px; }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .counts { display:flex; gap:28px; margin-top:22px; } .counts b { display:block; font-size:44px; line-height:.9; letter-spacing:-.06em; } .counts span { font-size:12px; }
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Setup</div><h1>Sign-up page</h1><p>The public page people use to take part: consent, face matching, photos, then a conversation with Mother. Share this link or the code.</p></div></header>
+<main><div id="notice" class="notice" role="status"></div>
+<section class="panel">
+  <div class="share"><span class="qr" id="qr"></span>
+    <div><h2 style="margin:0">Link to share</h2><code id="url"></code>
+      <div class="tools"><button id="copyurl" class="primary">Copy link</button><a id="openurl" class="link" target="_blank" rel="noopener">Open the page</a></div>
+      <div class="counts"><div><b id="n-signed">–</b><span>signed up</span></div><div><b id="n-talked">–</b><span>talked with Mother</span></div><div><b id="n-booked">–</b><span>booked a session</span></div></div>
+      <p class="hint" style="margin-top:14px">People who sign up appear on <a href="#" data-to="/people">Participants</a>. Sessions and bookings are on <a href="#" data-to="/schedule">Schedule</a>.</p>
+    </div></div>
+</section>
+<section class="panel">
+  <h2>Page wording</h2>
+  <label for="p-title">Title</label><input id="p-title" maxlength="120">
+  <label for="p-intro">Introduction</label><textarea id="p-intro" style="min-height:90px"></textarea>
+  <label for="p-where">Where <span class="hint">(shown on the pages and in emails)</span></label><input id="p-where" maxlength="300" placeholder="Gallery address">
+  <div class="tools" style="margin-top:10px"><button id="savepage">Save wording</button><span class="hint">The consent text is the consent form (consent.md). Mother's conversation guide is signup-conversation.md.</span></div>
+</section></main>
+<div id="toast" role="status"></div><script src="setup.js"></script><script>
+const { $, api, toast } = Setup;
+let data = null, dirty = false;
+function render() {
+  $('url').textContent = data.url; $('openurl').href = data.url; $('qr').innerHTML = data.qr;
+  $('n-signed').textContent = data.signups.length; $('n-talked').textContent = data.signups.filter((s) => s.talk).length; $('n-booked').textContent = data.signups.filter((s) => s.booking).length;
+  if (!dirty) { $('p-title').value = data.page.title; $('p-intro').value = data.page.intro; $('p-where').value = data.page.where; }
+}
+async function load() { try { data = await api('signups'); render(); $('notice').textContent = ''; } catch (e) { $('notice').textContent = e.message; } }
+$('copyurl').onclick = () => navigator.clipboard.writeText(data.url).then(() => toast('Link copied'), () => toast(data.url));
+['p-title', 'p-intro', 'p-where'].forEach((id) => $(id).addEventListener('input', () => { dirty = true; }));
+$('savepage').onclick = async () => { try { data = await api('signups', { op: 'page', page: { title: $('p-title').value, intro: $('p-intro').value, where: $('p-where').value } }); dirty = false; render(); toast('Wording saved'); } catch (e) { toast(e.message); } };
+document.querySelectorAll('[data-to]').forEach((a) => a.onclick = (e) => { e.preventDefault(); location.href = a.dataset.to + location.search; });
+load(); setInterval(() => { if (!document.hidden && !document.activeElement?.matches?.('textarea, input')) load(); }, 10000);
+</script><script src="nav.js"></script></body></html>

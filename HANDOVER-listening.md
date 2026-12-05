@@ -2,6 +2,31 @@
 
 Read `AGENTS.md` first: it covers the project rules, which matter (public repo, commit only your own files, ask before pushing, no secrets). This note covers the one piece of work in progress on 5 Dec 2026.
 
+## CURRENT STATE: read this first (5 Dec 2026, evening)
+| Part | State |
+|---|---|
+| Live listening (visitors hear performers, delayed, per person) | Built, deployed, pushed. Not yet tried with real performers |
+| View page (first screen: Live now at the top, then the gallery screen) | Built, deployed, pushed (b88d2f3) |
+| Screening a recording (gallery screen plays it; phones follow its position) | Built, pushed (47bb9cd). Not yet tried on the gallery monitor or phones |
+| Video for people outside the gallery (Cloudflare Stream) | Built (06e7a3c, 33a15bc). **Stream is now set up**: see below. No video has been sent yet |
+
+Stream setup, done 5 Dec:
+- Stream is switched on for Ed's Cloudflare account (basic plan, 1,000 stored minutes).
+- `server/.env` has `CF_ACCOUNT_ID`, `CF_STREAM_CUSTOMER` and `CF_STREAM_TOKEN`. Never print or commit them. The token was pasted in a chat, so Ed may roll it; then only the `CF_STREAM_TOKEN` line changes.
+- The token is checked: the Stream API answered 200. Mother was restarted with it.
+- The desk page `mother.edfornieles.com/listening` shows Stream as set up. Live cameras offered: mother_eye_1 to 4, the Tapo cameras; the Mac camera can't be sent.
+
+Next things to try, in this order:
+1. Live picture: desk → Watching from outside the gallery → pick a camera → Turn on.
+   - The status should become "sending".
+   - Check the HLS address plays: the live card on the visitor page shows "with picture" while a performance is live.
+   - If it fails, look at `stream.view().error` on the desk. Possible causes: the Tapo RTSP URL, the RTMPS push, or Stream wanting audio (one silent track is already sent).
+2. Measure how far the live picture lags behind the room, and set a sensible default for the visitor page's sound hold-back (the `lag` variable in `listen.html`, currently 0).
+3. Screening: choose recording `2026-11-30-13-39-10` → Prepare sound → open the screen link on a second computer → Turn on → Upload the recording's picture. Then check on an iPhone and an Android phone with headphones.
+4. Turn the live picture off after testing. Cloudflare charges for minutes watched.
+
+Costs, as told to Ed: about $5 a month for storage, plus $1 per 1,000 minutes watched. Ten viewers a day at 30 minutes each comes to about $14 a month. It can be cancelled under Billing after the exhibition; nothing else depends on it.
+
 ## What the feature is
 Gallery visitors open a page on their own phone, with headphones, and listen live to the performers. Each performer's feed has both sides: their own mic, plus what Mother says in their earpiece. Visitors choose whom they hear: one person, a few, or everyone. Each feed has its own volume.
 
@@ -161,7 +186,7 @@ NOT verified:
   - Recorded: the picture follows the gallery screen's position.
 - Desk: Public listening → "Watching from outside the gallery". Pick the live camera and turn it on/off, then upload the screened recording's picture.
 - Tests: `tests/stream.test.js`, with a fake Cloudflare. All 210 pass.
-- **Ed must do:**
+- **Ed must do:** DONE on 5 Dec, see CURRENT STATE at the top.
   1. Switch on Stream in the Cloudflare dashboard (paid).
   2. Create an API token with Stream:Edit.
   3. Add `CF_ACCOUNT_ID=` and `CF_STREAM_TOKEN=` (and optionally `CF_STREAM_CUSTOMER=`) to `server/.env`.

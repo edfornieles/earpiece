@@ -148,3 +148,31 @@ NOT verified:
   - Away from the gallery, phones can't follow the gallery screen's position. So the screen section needs its own play/seek, with the sound following the video element instead of the screen position.
   - **Cost:** Cloudflare Stream bills per 1,000 minutes stored and delivered. It's small for a gallery audience, but it needs Ed's account and OK.
   - **Privacy:** watching from anywhere makes performers visible worldwide. Consent wording needs to cover this before it goes public.
+
+## 5 Dec, Claude: video for people outside the gallery BUILT (06e7a3c), waiting on Ed's Cloudflare setup
+- `server/stream.js`: `Stream` class.
+  - Live: one Stream live input, made once and kept in `.settings.json` (the key is never shown). `ffmpeg -c:v copy` from the chosen network camera over RTMPS, restarting itself after blips.
+  - Recorded: uploads the screened camera's proxies once into `recordings/<s>/listen/video.json`. Each file must be under 190 MB (basic upload).
+  - HLS address: `customer-<code>.cloudflarestream.com/<uid>/manifest/video.m3u8`. The code comes from CF_STREAM_CUSTOMER, or is learnt from an upload.
+- The status message has `video` (the live HLS address). The screen message has `video: [{offset, duration, hls}]`.
+- Visitor page:
+  - It shows the picture, muted, when there is one, with Hide/Show buttons. It uses hls.js from jsdelivr except on Safari.
+  - Live: "Sound earlier/later" buttons hold the live sound back by whole seconds to match the picture.
+  - Recorded: the picture follows the gallery screen's position.
+- Desk: Public listening → "Watching from outside the gallery". Pick the live camera and turn it on/off, then upload the screened recording's picture.
+- Tests: `tests/stream.test.js`, with a fake Cloudflare. All 210 pass.
+- **Ed must do:**
+  1. Switch on Stream in the Cloudflare dashboard (paid).
+  2. Create an API token with Stream:Edit.
+  3. Add `CF_ACCOUNT_ID=` and `CF_STREAM_TOKEN=` (and optionally `CF_STREAM_CUSTOMER=`) to `server/.env`.
+  4. Restart Mother, after checking no sign-up conversation is running.
+- **Not verified with the real Cloudflare:**
+  - the live input and RTMPS push;
+  - whether Stream needs an audio track (one silent track is sent anyway);
+  - upload sizes;
+  - HLS playback on iPhone and Android;
+  - how far the live picture lags (it decides the default sound hold-back; currently 0, which visitors adjust).
+- Ideas:
+  - set the hold-back automatically from `hls.latency`;
+  - tus resumable uploads for big files;
+  - let people outside the gallery play the recording on their own when the gallery screen is off.

@@ -29,26 +29,35 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
 .vol{grid-column:2/4;width:100%;accent-color:#0a0a0a}
 .meter{height:3px;background:var(--hair);grid-column:2/4;position:relative;overflow:hidden}
 .meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--ink);transition:width .1s linear}
-.sh{font-size:26px;letter-spacing:-.04em;margin:28px 0 4px}
+.cards{list-style:none;padding:0;margin:18px 0 0;border-top:1px solid var(--ink)}
+.card{border-bottom:1px solid var(--ink);padding:18px 0;cursor:pointer;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 14px;-webkit-tap-highlight-color:transparent}
+.card .k{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.card.live .k::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:7px;vertical-align:1px}
+.card .t{font-weight:700;font-size:28px;letter-spacing:-.04em;line-height:1.05}
+.card .d{font-size:14px;color:var(--dim)}
+.card .go{grid-row:1/4;grid-column:2;font-size:28px;font-weight:700}
+.card.none{cursor:default;color:var(--dim)}
+.back{border:0;padding:0 0 14px;font-weight:700;font-size:16px;background:none}
 .note{border-top:1px solid var(--ink);margin-top:26px;padding-top:12px}
 </style></head><body><main>
   <div class="top"><span class="brand">Mother</span><span class="state" id="state">Connecting…</span></div>
-  <h1>Listen</h1>
-  <p id="lead">Hear the performers: each one's own voice and what Mother says in their ear. Choose one, a few, or everyone.</p>
-  <section id="start-box">
+  <section id="choose">
+    <h1>View</h1>
+    <p id="lead">Listen to the performers: each one's own voice and what Mother says in their ear. Choose what to hear.</p>
     <p class="dim">Put on headphones, so the sound stays with you and not in the room.</p>
-    <button class="primary" id="start">Start listening</button>
+    <ul class="cards" id="cards"></ul>
   </section>
   <section id="player" hidden>
+    <button class="back" id="back" type="button">← View</button>
+    <h1 id="ptitle">Live</h1>
+    <p class="dim" id="psub"></p>
     <div class="row"><button id="all">Everyone</button><button id="none">Nobody</button></div>
     <ul class="feeds" id="feeds"></ul>
     <section id="screen-box" hidden>
-      <h2 class="sh">On the screen</h2>
-      <p class="dim" id="screen-title"></p>
       <ul class="feeds" id="sfeeds"></ul>
     </section>
-    <p class="dim" id="empty">Nothing is playing right now. This page starts by itself when a performance begins.</p>
-    <p class="dim">Tap to turn someone on or off. Press and hold to hear only them.</p>
+    <p class="dim" id="empty">This has finished. Go back to see what else is on.</p>
+    <p class="dim" id="hint">Tap to turn someone on or off. Press and hold to hear only them.</p>
   </section>
   <p class="dim note">Keep this page open while you listen. No sound on an iPhone? Turn off silent mode (the switch on the side). Nothing is recorded from your phone.</p>
 </main>
@@ -63,13 +72,18 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
   let ctx = null, ws = null, wait = 1000, status = { live: false, feeds: [], delay: 0 }, wake = null;
   const feeds = new Map();   // id -> { info, on, vol, gain, t, level }
   const want = () => [...feeds.values()].filter((f) => f.info && f.info.on && f.on && f.vol > 0).map((f) => f.info.id);
-  const subscribe = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ sub: ctx ? want() : [] })); };
+  let mode = null;   // what the visitor chose on the View page: 'live', 'screen', or null
+  const subscribe = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ sub: ctx && mode === 'live' ? want() : [] })); };
 
   function render() {
     $('state').textContent = status.live ? (status.delay ? `Live · ${status.delay} s behind` : 'Live') : screen.live ? 'On the screen' : 'Nothing playing';
     $('state').className = 'state' + (status.live || screen.live ? ' live' : '');
-    const list = status.feeds || [];
-    $('empty').hidden = list.length > 0 || (screen.live && screen.feeds.length > 0);
+    renderCards();
+    const list = mode === 'live' ? status.feeds || [] : [];
+    $('feeds').hidden = mode !== 'live';
+    if (mode === 'live') { $('ptitle').textContent = 'Live'; $('psub').textContent = status.live ? (status.delay ? `${status.delay} s behind the room.` : 'As it happens.') : ''; }
+    $('hint').textContent = mode === 'live' ? 'Tap to turn someone on or off. Press and hold to hear only them.' : 'Tap to turn someone on or off.';
+    $('empty').hidden = !mode || (mode === 'live' ? list.length > 0 : screen.live && screen.feeds.length > 0);
     const key = JSON.stringify(list.map((x) => [x.id, x.label, x.on, feeds.get(x.id).on]));
     if (key === render.key) return;   // unchanged: keep the page as it is (a slider may be in use)
     render.key = key;
@@ -95,7 +109,7 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     f.gain.gain.value = f.on ? f.vol : 0; return f.gain;
   }
   function play(bytes) {
-    const f = feeds.get(bytes[0]); if (!f || !ctx || !f.on) return;
+    const f = feeds.get(bytes[0]); if (!f || !ctx || !f.on || mode !== 'live') return;
     const n = bytes.length - 1, buf = ctx.createBuffer(1, n, RATE), d = buf.getChannelData(0); let sum = 0;
     for (let i = 0; i < n; i++) { const v = ULAW[bytes[i + 1]]; d[i] = v; sum += v * v; }
     f.level = Math.min(1, Math.sqrt(sum / n) * 6);
@@ -141,10 +155,13 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
   }
   function screenTarget() { return screen.t + (screen.playing ? (performance.now() - screenAt) / 1000 + 0.15 : 0); }
   function renderScreen() {
-    $('screen-box').hidden = !screen.live || !screen.feeds.length;
-    $('empty').hidden = (status.feeds || []).length > 0 || (screen.live && screen.feeds.length > 0);
+    renderCards();
+    $('screen-box').hidden = mode !== 'screen' || !screen.live || !screen.feeds.length;
+    if (mode !== 'screen') return;
+    $('empty').hidden = screen.live && screen.feeds.length > 0;
+    $('ptitle').textContent = screen.title || 'On the gallery screen';
+    $('psub').textContent = screen.live ? 'A recorded performance, playing on the gallery screen. The sound follows the picture.' : '';
     if (!screen.live) return;
-    $('screen-title').textContent = (screen.title ? screen.title + '. ' : '') + 'A recorded performance, playing now on the screen.';
     const key = JSON.stringify(screen.feeds.map((x) => [x.id, x.label, x.url, sfeeds.get(x.id)?.on]));
     if (key === renderScreen.key) return; renderScreen.key = key;
     $('sfeeds').innerHTML = screen.feeds.map((x) => {
@@ -164,7 +181,7 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     render(); renderScreen(); followScreen();
   }
   function followScreen() {   // keep each chosen performer's sound in step with the screen
-    const want = screen.live && screen.playing;
+    const want = mode === 'screen' && screen.live && screen.playing;
     for (const x of screen.feeds || []) {
       const f = sfeeds.get(x.id); if (!f || !f.el) continue;
       if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; else f.el.volume = Math.min(1, f.on ? f.vol : 0);
@@ -206,15 +223,30 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
   });
   function apply() { for (const f of feeds.values()) { if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; if (!f.on) f.t = 0; } render(); subscribe(); }
   const allScreen = (on) => { for (const f of sfeeds.values()) f.on = on; renderScreen.key = ''; renderScreen(); followScreen(); };
-  $('all').onclick = () => { for (const f of feeds.values()) f.on = true; apply(); allScreen(true); };
-  $('none').onclick = () => { for (const f of feeds.values()) f.on = false; apply(); allScreen(false); };
+  $('all').onclick = () => { if (mode === 'live') { for (const f of feeds.values()) f.on = true; apply(); } else allScreen(true); };
+  $('none').onclick = () => { if (mode === 'live') { for (const f of feeds.values()) f.on = false; apply(); } else allScreen(false); };
 
-  $('start').onclick = async () => {
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}   // iPhone: play even in silent mode where supported
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); unlockPool(); await ctx.resume();
-    try { wake = await navigator.wakeLock?.request('screen'); } catch {}
-    $('start-box').hidden = true; $('player').hidden = false; render(); subscribe(); setScreen(screen);
-  };
+  async function open(m) {   // a tap on a card: also what lets a phone start sound
+    if (!ctx) {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}   // iPhone: play even in silent mode where supported
+      ctx = new (window.AudioContext || window.webkitAudioContext)(); unlockPool();
+      try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+    }
+    ctx.resume().catch(() => {});
+    mode = m; $('choose').hidden = true; $('player').hidden = false; window.scrollTo(0, 0);
+    render.key = ''; renderScreen.key = ''; render(); subscribe(); setScreen(screen);
+  }
+  $('back').onclick = () => { mode = null; subscribe(); followScreen(); $('player').hidden = true; $('choose').hidden = false; renderCards(); };
+  $('cards').addEventListener('click', (e) => { const c = e.target.closest('.card[data-m]'); if (c) open(c.dataset.m); });
+  function renderCards() {
+    const n = (k) => `${k} ${k === 1 ? 'performer' : 'performers'}`;
+    const live = status.live && (status.feeds || []).length, scr = screen.live && (screen.feeds || []).length;
+    let h = '';
+    if (live) h += `<li class="card live" data-m="live"><span class="k">Live now</span><span class="t">The performance</span><span class="d">${n(status.feeds.length)}${status.delay ? ` · ${status.delay} s behind` : ''}</span><span class="go">→</span></li>`;
+    if (scr) h += `<li class="card" data-m="screen"><span class="k">On the gallery screen</span><span class="t">${screen.title || 'A past performance'}</span><span class="d">${n(screen.feeds.length)} · in step with the screen</span><span class="go">→</span></li>`;
+    if (!h) h = '<li class="card none"><span class="t">Nothing is playing right now.</span><span class="d">This page updates by itself when something starts.</span></li>';
+    if ($('cards').innerHTML !== h) $('cards').innerHTML = h;
+  }
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible') { try { if (ctx) await ctx.resume(); if (wake !== null) wake = await navigator.wakeLock?.request('screen'); } catch {} }
   });

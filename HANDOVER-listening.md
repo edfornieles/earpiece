@@ -135,3 +135,16 @@ NOT verified:
 ## Don't
 - Don't read `server/.keys.json` or `server/.access.json`, and don't print SYNC_KEY, sign-up `?t=` tokens or any key.
 - Don't sign in to anything or enter credentials for Ed.
+
+## 5 Dec, Claude: View page done; video for people outside the gallery is PROPOSED, not started
+- Done (b88d2f3): the visitor page opens on **View**. "Live now" is at the top when something is live, then "On the gallery screen". Tap one to listen.
+- Proposed next step (Ed: "if it's doable, let's add it", so people can watch from outside the gallery). Waiting on Ed's OK for a paid Cloudflare Stream plan:
+  - **Live:** one chosen camera goes from the Mac to Cloudflare Stream as a live input over RTMPS.
+    - The Tapo cameras are already recorded with `-c:v copy` (`server/cameras.js:85`), so a second copy-only output costs almost no processing.
+    - It costs upload bandwidth: about 2–6 Mbit/s per camera.
+    - Cloudflare sends it to any number of viewers (HLS, about 10–20 s behind), which suits the 15 s audio delay.
+    - The visitor page plays the video, and its performer sound is delayed to match.
+  - **Recorded:** upload the screened session's camera proxy (`catalogue/proxies/...`) to Stream, or to R2, once. The page then plays it alongside the per-performer sound already built.
+  - Away from the gallery, phones can't follow the gallery screen's position. So the screen section needs its own play/seek, with the sound following the video element instead of the screen position.
+  - **Cost:** Cloudflare Stream bills per 1,000 minutes stored and delivered. It's small for a gallery audience, but it needs Ed's account and OK.
+  - **Privacy:** watching from anywhere makes performers visible worldwide. Consent wording needs to cover this before it goes public.

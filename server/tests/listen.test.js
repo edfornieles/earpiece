@@ -15,6 +15,28 @@ test('mu-law: silence and the extremes', () => {
   assert.strictEqual(encode(new Int16Array(2400)).length, 1600);   // 100 ms at 16 kHz
 });
 
+test('a brief mute, cut or ended visit discards delayed and unencoded sound', () => {
+  for (const interruption of ['mute', 'cut', 'end']) {
+    const feed = { id: 1, cut: false }, feeds = [feed, { id: 2 }];
+    const { l, sent } = make(feeds);
+    l.mic(1, pcm(4800, 1000));
+    l.tick(0);
+    if (interruption === 'mute') l.set({ mute: { id: 1, on: true } });
+    if (interruption === 'cut') feed.cut = true;
+    if (interruption === 'end') feeds.shift();
+    l.tick(100);
+    l.heard(1, pcm(2400, 2000));
+    if (interruption === 'mute') l.set({ mute: { id: 1, on: false } });
+    if (interruption === 'cut') feed.cut = false;
+    if (interruption === 'end') feeds.unshift(feed);
+    l.tick(200);
+    l.tick(15100);
+    assert.deepStrictEqual(sent.map(frame => frame[0]), [2, 2]);
+    l.tick(15200);
+    assert.ok(sent.find(frame => frame[0] === 1).subarray(1).every(sample => sample === muLaw(0)));
+  }
+});
+
 test('a feed is held back by the delay, then sent with its phone number', () => {
   const { l, sent } = make([{ id: 2, cut: false }]);
   l.mic(2, pcm(2400, 1000));

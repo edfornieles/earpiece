@@ -34,6 +34,17 @@ table.feeds td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-ali
   <p class="lead">Only people in a visit right now appear here. Muting one stops their public feed at once, including what is still waiting in the delay. A performer who says "cut" is muted automatically until the desk clears the cut.</p>
   <table class="feeds"><tbody id="feeds"><tr><td class="state">Nobody is in a visit.</td></tr></tbody></table>
 
+  <h2>Screening a recording</h2>
+  <p class="lead">A gallery screen plays a past performance on a loop, silently. Visitors use the same link and QR code to hear each performer on their phone, in step with the screen.</p>
+  <div class="master">
+    <label>Recording <select id="sc-rec"><option value="">None</option></select></label>
+    <label>Camera <select id="sc-cam"></select></label>
+    <button id="sc-prep">Prepare sound</button>
+    <button class="big" id="sc-toggle" disabled>Screening is off · Turn on</button>
+  </div>
+  <div class="facts"><span>Sound for phones: <b id="sc-ready">…</b></span><span>Screen: <b id="sc-live">…</b></span></div>
+  <p class="lead" style="margin-top:12px">Open this on the gallery screen's computer (full screen, sound off): <a id="sc-link" target="_blank" rel="noopener"><code id="sc-linktext"></code></a></p>
+
   <h2>Link for visitors</h2>
   <div class="share">
     <div class="qr" id="qr"></div>
@@ -77,6 +88,35 @@ table.feeds td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-ali
   $('delay').onchange = () => change({ delay: Number($('delay').value) });
   $('feeds').onclick = (e) => { const b = e.target.closest('button[data-id]'); if (b) change({ mute: { id: Number(b.dataset.id), on: b.dataset.mute === '1' } }); };
   $('copy').onclick = async () => { try { await navigator.clipboard.writeText(d.link); toast('Link copied.'); } catch { toast(d.link); } };
+  // Screening
+  let sc = null;
+  const fmt = (s) => { s = Math.round(s || 0); return `${Math.floor(s / 60)} min`; };
+  function paintScreen() {
+    if (!sc) return;
+    const rec = $('sc-rec');
+    const opts = '<option value="">None</option>' + sc.recordings.map((r) => `<option value="${r.name}">${r.title ? r.title + ' · ' : ''}${r.name} · ${fmt(r.duration)} · ${r.people} ${r.people === 1 ? 'person' : 'people'}</option>`).join('');
+    if (rec.dataset.k !== opts) { rec.innerHTML = opts; rec.dataset.k = opts; }
+    if (document.activeElement !== rec) rec.value = sc.session || '';
+    const cams = sc.info ? sc.info.cameras : [];
+    const co = cams.map((c) => `<option value="${c}">${c}</option>`).join('');
+    if ($('sc-cam').dataset.k !== co) { $('sc-cam').innerHTML = co; $('sc-cam').dataset.k = co; }
+    if (document.activeElement !== $('sc-cam')) $('sc-cam').value = sc.camera && cams.includes(sc.camera) ? sc.camera : (cams[0] || '');
+    const ppl = sc.info ? sc.info.people : [], ready = ppl.filter((p) => p.ready).length;
+    const mk = sc.making && sc.making.session === sc.session ? sc.making : null;
+    $('sc-ready').textContent = !sc.info ? 'choose a recording' : mk && mk.error ? 'failed: ' + mk.error : mk && mk.done < mk.total ? `preparing ${mk.done + 1} of ${mk.total}…` : `${ready} of ${ppl.length} performers ready`;
+    $('sc-prep').disabled = !sc.info || ready === ppl.length || !!(mk && mk.done < mk.total && !mk.error);
+    $('sc-toggle').disabled = !sc.info;
+    $('sc-toggle').textContent = sc.on ? 'Screening is on · Turn off' : 'Screening is off · Turn on';
+    $('sc-live').textContent = !sc.on ? 'off' : sc.live ? `playing, ${fmt(sc.position && sc.position.t)} in` : 'waiting for the screen page to open';
+    $('sc-link').href = sc.screenLink; $('sc-linktext').textContent = location.origin + sc.screenLink;
+  }
+  async function loadScreen() { try { sc = await api('screening'); paintScreen(); } catch (e) { $('sc-ready').textContent = e.message; } }
+  async function changeScreen(body) { try { sc = { ...sc, ...(await api('screening', body)) }; paintScreen(); } catch (e) { toast(e.message); } }
+  $('sc-rec').onchange = () => changeScreen({ session: $('sc-rec').value || null });
+  $('sc-cam').onchange = () => changeScreen({ camera: $('sc-cam').value });
+  $('sc-prep').onclick = () => changeScreen({ prepare: true });
+  $('sc-toggle').onclick = () => changeScreen({ on: !sc.on });
+  loadScreen(); setInterval(loadScreen, 2000);
   load(); setInterval(load, 2000);
 })();
 </script>

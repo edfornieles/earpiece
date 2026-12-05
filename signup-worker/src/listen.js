@@ -7,11 +7,12 @@ import { DurableObject } from 'cloudflare:workers';
 
 const MAX_LISTENERS = 300;
 const OFFLINE = JSON.stringify({ type: 'status', live: false, delay: 0, feeds: [] });
+const NO_SCREEN = JSON.stringify({ type: 'screen', live: false, feeds: [] });   // a past performance on the gallery screen
 
 export class Listen extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.source = null; this.listeners = new Set(); this.status = OFFLINE; this.reportTimer = null;
+    this.source = null; this.listeners = new Set(); this.status = OFFLINE; this.screen = NO_SCREEN; this.reportTimer = null;
   }
   async fetch(request) {
     if (request.headers.get('upgrade') !== 'websocket') return new Response('Expected a WebSocket.', { status: 400 });
@@ -22,12 +23,12 @@ export class Listen extends DurableObject {
       if (this.source) try { this.source.close(4000, 'replaced'); } catch {}
       this.source = server;
       server.addEventListener('message', (e) => {
-        if (typeof e.data === 'string') { this.status = e.data; for (const l of this.listeners) this.tell(l, e.data); return; }
+        if (typeof e.data === 'string') { if (e.data.includes('"type":"screen"')) this.screen = e.data; else this.status = e.data; for (const l of this.listeners) this.tell(l, e.data); return; }
         // Binary may arrive as an ArrayBuffer or a Blob, depending on the runtime. Blobs are read in order.
         if (e.data instanceof ArrayBuffer) { this.relay(e.data); return; }
         this.chain = (this.chain || Promise.resolve()).then(() => e.data.arrayBuffer()).then((b) => this.relay(b)).catch(() => {});
       });
-      const gone = () => { if (this.source !== server) return; this.source = null; this.status = OFFLINE; for (const l of this.listeners) this.tell(l, OFFLINE); };
+      const gone = () => { if (this.source !== server) return; this.source = null; this.status = OFFLINE; this.screen = NO_SCREEN; for (const l of this.listeners) { this.tell(l, OFFLINE); this.tell(l, NO_SCREEN); } };
       server.addEventListener('close', gone); server.addEventListener('error', gone);
       this.report();
       return new Response(null, { status: 101, webSocket: client });
@@ -36,7 +37,7 @@ export class Listen extends DurableObject {
       if (this.listeners.size >= MAX_LISTENERS) return new Response('Too many people are listening right now.', { status: 503 });
       const [client, server] = Object.values(new WebSocketPair()); server.accept();
       const l = { ws: server, sub: new Set() }; this.listeners.add(l);
-      this.tell(l, this.status);
+      this.tell(l, this.status); this.tell(l, this.screen);
       server.addEventListener('message', (e) => {
         if (typeof e.data !== 'string') return;
         try { const m = JSON.parse(e.data); if (Array.isArray(m.sub)) l.sub = new Set(m.sub.filter((n) => Number.isInteger(n) && n > 0 && n < 64).slice(0, 32)); } catch {}

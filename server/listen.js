@@ -45,18 +45,29 @@ class Listen {
     for (let i = 0; i + 1 < pcm.length; i += 2) list.push(pcm.readInt16LE(i));
     if (list.length > IN_RATE * 2) list.splice(0, list.length - IN_RATE * 2);   // never more than 2 s behind
   }
-  mic(id, pcm) { if (this.enabled) this.push(this.b(id).mic, pcm); }
-  heard(id, pcm) { if (this.enabled) this.push(this.b(id).ear, pcm); }
+  accepts(id) {
+    return this.enabled && !this.cfg.muted.includes(id) && this.feeds().some(feed => feed.id === id && !feed.cut);
+  }
+  discard(id) {
+    this.buf.delete(id);
+    this.queue = this.queue.filter(frame => frame.id !== id);
+  }
+  mic(id, pcm) { if (this.accepts(id)) this.push(this.b(id).mic, pcm); }
+  heard(id, pcm) { if (this.accepts(id)) this.push(this.b(id).ear, pcm); }
 
   // Every 100 ms: make one frame per performer in a visit, then send whatever has waited out the delay.
   tick(now = Date.now()) {
     const live = new Map(this.feeds().map((f) => [f.id, f]));
     if (this.enabled) for (const id of live.keys()) {
+      if (live.get(id).cut || this.cfg.muted.includes(id)) {
+        if (this.buf.has(id)) this.discard(id);
+        continue;
+      }
       const x = this.b(id), mic = x.mic.splice(0, IN_FRAME), ear = x.ear.splice(0, IN_FRAME), mix = new Int16Array(IN_FRAME);
       for (let i = 0; i < IN_FRAME; i++) mix[i] = Math.max(-32768, Math.min(32767, (mic[i] || 0) + (ear[i] || 0)));
       this.queue.push({ t: now, id, data: encode(mix) });
     }
-    for (const id of this.buf.keys()) if (!live.has(id)) this.buf.delete(id);
+    for (const id of this.buf.keys()) if (!live.has(id)) this.discard(id);
     const due = now - this.cfg.delay * 1000;
     while (this.queue.length && this.queue[0].t <= due) {
       const f = this.queue.shift(), feed = live.get(f.id);
@@ -81,6 +92,7 @@ class Listen {
     if (typeof enabled === 'boolean') { this.cfg.enabled = enabled; if (!enabled) { this.queue = []; this.buf.clear(); } }
     if (delay !== undefined) { if (!DELAYS.includes(Number(delay))) throw Error('Choose one of the delays offered.'); this.cfg.delay = Number(delay); }
     if (mute && Number.isInteger(mute.id)) {
+      if (mute.on) this.discard(mute.id);
       const m = new Set(this.cfg.muted); mute.on ? m.add(mute.id) : m.delete(mute.id); this.cfg.muted = [...m].sort((a, b) => a - b);
     }
     this.save();
@@ -93,10 +105,12 @@ class RelayLink {
     this.listen = listen; this.url = url; this.key = key; this.WS = WebSocket; this.log = log; this.ws = null; this.wait = 1000; this.timer = null;
   }
   on() { return !!(this.url && this.key); }
+  wanted() { return this.listen.enabled || !!(this.also && this.also.wanted()); }   // live listening, or a screening
+  send(text) { if (this.ws && this.ws.readyState === 1) this.ws.send(text); }
   update() {
     if (!this.on()) return;
-    if (this.listen.enabled && !this.ws && !this.timer) this.connect();
-    if (!this.listen.enabled && this.ws) { try { this.ws.close(1000); } catch {} }
+    if (this.wanted() && !this.ws && !this.timer) this.connect();
+    if (!this.wanted() && this.ws) { try { this.ws.close(1000); } catch {} }
   }
   connect() {
     const target = this.url.replace(/^http/, 'ws').replace(/\/$/, '') + '/signup/listen/source?key=' + encodeURIComponent(this.key);
@@ -105,11 +119,11 @@ class RelayLink {
     ws.on('message', (d, bin) => { if (bin) return; try { const m = JSON.parse(d); if (m.type === 'listeners') this.listen.listeners = m.n | 0; } catch {} });
     const gone = () => {
       if (this.ws !== ws) return; this.ws = null; this.listen.sender = null; this.listen.listeners = 0;
-      if (this.listen.enabled) { this.timer = setTimeout(() => { this.timer = null; this.update(); }, this.wait); this.wait = Math.min(this.wait * 2, 30000); }
+      if (this.wanted()) { this.timer = setTimeout(() => { this.timer = null; this.update(); }, this.wait); this.wait = Math.min(this.wait * 2, 30000); }
     };
     ws.on('close', gone); ws.on('error', () => {});
   }
-  sendStatus() { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(this.listen.status())); }
+  sendStatus() { this.send(JSON.stringify(this.listen.status())); if (this.also) this.send(JSON.stringify(this.also.message())); }
 }
 
 module.exports = { Listen, RelayLink, muLaw, encode, label, COLOURS, DELAYS };

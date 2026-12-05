@@ -29,6 +29,7 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
 .vol{grid-column:2/4;width:100%;accent-color:#0a0a0a}
 .meter{height:3px;background:var(--hair);grid-column:2/4;position:relative;overflow:hidden}
 .meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--ink);transition:width .1s linear}
+.sh{font-size:26px;letter-spacing:-.04em;margin:28px 0 4px}
 .note{border-top:1px solid var(--ink);margin-top:26px;padding-top:12px}
 </style></head><body><main>
   <div class="top"><span class="brand">Mother</span><span class="state" id="state">Connecting…</span></div>
@@ -41,6 +42,11 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
   <section id="player" hidden>
     <div class="row"><button id="all">Everyone</button><button id="none">Nobody</button></div>
     <ul class="feeds" id="feeds"></ul>
+    <section id="screen-box" hidden>
+      <h2 class="sh">On the screen</h2>
+      <p class="dim" id="screen-title"></p>
+      <ul class="feeds" id="sfeeds"></ul>
+    </section>
     <p class="dim" id="empty">Nothing is playing right now. This page starts by itself when a performance begins.</p>
     <p class="dim">Tap to turn someone on or off. Press and hold to hear only them.</p>
   </section>
@@ -60,10 +66,10 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
   const subscribe = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ sub: ctx ? want() : [] })); };
 
   function render() {
-    $('state').textContent = status.live ? (status.delay ? `Live · ${status.delay} s behind` : 'Live') : 'Nothing playing';
-    $('state').className = 'state' + (status.live ? ' live' : '');
+    $('state').textContent = status.live ? (status.delay ? `Live · ${status.delay} s behind` : 'Live') : screen.live ? 'On the screen' : 'Nothing playing';
+    $('state').className = 'state' + (status.live || screen.live ? ' live' : '');
     const list = status.feeds || [];
-    $('empty').hidden = list.length > 0;
+    $('empty').hidden = list.length > 0 || (screen.live && screen.feeds.length > 0);
     const key = JSON.stringify(list.map((x) => [x.id, x.label, x.on, feeds.get(x.id).on]));
     if (key === render.key) return;   // unchanged: keep the page as it is (a slider may be in use)
     render.key = key;
@@ -101,9 +107,86 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
   function connect() {
     ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/signup/listen/ws'); ws.binaryType = 'arraybuffer';
     ws.onopen = () => { wait = 1000; subscribe(); };
-    ws.onmessage = (e) => { if (typeof e.data === 'string') { try { const m = JSON.parse(e.data); if (m.type === 'status') setStatus(m); } catch {} } else play(new Uint8Array(e.data)); };
+    ws.onmessage = (e) => { if (typeof e.data === 'string') { try { const m = JSON.parse(e.data); if (m.type === 'status') setStatus(m); else if (m.type === 'screen') setScreen(m); } catch {} } else play(new Uint8Array(e.data)); };
     ws.onclose = () => { $('state').textContent = 'Reconnecting…'; $('state').className = 'state'; setTimeout(connect, wait); wait = Math.min(wait * 2, 15000); };
   }
+
+
+  // ── On the screen: a past performance playing on the gallery screen. Each performer's sound is a file; the
+  // phone keeps it in step with the screen's position (sent about once a second through the relay).
+  let screen = { live: false, feeds: [] }, screenAt = 0;
+  const sfeeds = new Map();   // id -> { on, vol, el, gain, url }
+  const pool = [];            // audio elements unlocked by the Start tap (iPhones only let a tap start sound)
+  function silentUrl() {
+    const n = 1600, b = new ArrayBuffer(44 + n * 2), d = new DataView(b), w = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+    d.setUint32(24, 16000, true); d.setUint32(28, 32000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  }
+  function unlockPool() {
+    const url = silentUrl();
+    for (let i = 0; i < 8; i++) { const a = new Audio(); a.preload = 'auto'; a.src = url; a.play().then(() => a.pause()).catch(() => {}); pool.push(a); }
+  }
+  function sfeedFor(x) {
+    let f = sfeeds.get(x.id);
+    if (!f) sfeeds.set(x.id, f = { on: true, vol: 1, el: null, gain: null, url: '' });
+    if (f.url !== x.url && ctx) {
+      if (!f.el) {
+        f.el = pool.pop() || new Audio(); f.el.preload = 'auto';
+        try { const src = ctx.createMediaElementSource(f.el); f.gain = ctx.createGain(); src.connect(f.gain); f.gain.connect(ctx.destination); } catch {}
+      }
+      f.url = x.url; f.el.src = x.url;
+    }
+    return f;
+  }
+  function screenTarget() { return screen.t + (screen.playing ? (performance.now() - screenAt) / 1000 + 0.15 : 0); }
+  function renderScreen() {
+    $('screen-box').hidden = !screen.live || !screen.feeds.length;
+    $('empty').hidden = (status.feeds || []).length > 0 || (screen.live && screen.feeds.length > 0);
+    if (!screen.live) return;
+    $('screen-title').textContent = (screen.title ? screen.title + '. ' : '') + 'A recorded performance, playing now on the screen.';
+    const key = JSON.stringify(screen.feeds.map((x) => [x.id, x.label, x.url, sfeeds.get(x.id)?.on]));
+    if (key === renderScreen.key) return; renderScreen.key = key;
+    $('sfeeds').innerHTML = screen.feeds.map((x) => {
+      const f = sfeeds.get(x.id) || { on: true, vol: 1 }, sw = SWATCH[x.colour] || '#fff';
+      return `<li class="feed ${f.on ? 'on' : 'off'}" data-sid="${x.id}">
+        <span class="sw" style="background:${sw};color:${LIGHT.has(x.colour) ? '#0a0a0a' : '#fff'}">${x.id}</span>
+        <span><span class="name">${x.label}</span><br><span class="sub">${f.on ? 'On' : 'Off'}</span></span>
+        <button class="tog" type="button">${f.on ? 'On' : 'Off'}</button>
+        <input class="vol" type="range" min="0" max="1.5" step="0.05" value="${f.vol}" aria-label="Volume for ${x.label}">
+      </li>`;
+    }).join('');
+  }
+  function setScreen(m) {
+    screen = m; screenAt = performance.now();
+    if (ctx) for (const x of m.feeds || []) sfeedFor(x);
+    for (const [id, f] of sfeeds) if (!(m.feeds || []).some((x) => x.id === id) && f.el) f.el.pause();
+    render(); renderScreen(); followScreen();
+  }
+  function followScreen() {   // keep each chosen performer's sound in step with the screen
+    const want = screen.live && screen.playing;
+    for (const x of screen.feeds || []) {
+      const f = sfeeds.get(x.id); if (!f || !f.el) continue;
+      if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; else f.el.volume = Math.min(1, f.on ? f.vol : 0);
+      if (!want || !f.on || f.vol === 0) { if (!f.el.paused) f.el.pause(); continue; }
+      const t = screenTarget();
+      if (f.el.readyState < 1) { f.el.play().catch(() => {}); continue; }
+      if (f.el.duration && t >= f.el.duration) { f.el.pause(); continue; }
+      const diff = f.el.currentTime - t;
+      if (Math.abs(diff) > 0.5 || f.el.paused) { f.el.currentTime = Math.max(0, t); f.el.playbackRate = 1; }
+      else f.el.playbackRate = 1 - Math.max(-0.05, Math.min(0.05, diff * 0.5));
+      if (f.el.paused) f.el.play().catch(() => {});
+    }
+  }
+  setInterval(followScreen, 500);
+  $('sfeeds').addEventListener('click', (e) => {
+    const li = e.target.closest('.feed'); if (!li || e.target.matches('.vol')) return;
+    const f = sfeeds.get(+li.dataset.sid); if (!f) return; f.on = !f.on; renderScreen.key = ''; renderScreen(); followScreen();
+  });
+  $('sfeeds').addEventListener('input', (e) => {
+    if (!e.target.matches('.vol')) return;
+    const f = sfeeds.get(+e.target.closest('.feed').dataset.sid); if (f) { f.vol = +e.target.value; followScreen(); }
+  });
 
   // Tap: on/off. Press and hold: only this one. Slider: volume.
   let hold = null, held = false;
@@ -122,14 +205,15 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     const f = feeds.get(+e.target.closest('.feed').dataset.id); f.vol = +e.target.value; if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; subscribe();
   });
   function apply() { for (const f of feeds.values()) { if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; if (!f.on) f.t = 0; } render(); subscribe(); }
-  $('all').onclick = () => { for (const f of feeds.values()) f.on = true; apply(); };
-  $('none').onclick = () => { for (const f of feeds.values()) f.on = false; apply(); };
+  const allScreen = (on) => { for (const f of sfeeds.values()) f.on = on; renderScreen.key = ''; renderScreen(); followScreen(); };
+  $('all').onclick = () => { for (const f of feeds.values()) f.on = true; apply(); allScreen(true); };
+  $('none').onclick = () => { for (const f of feeds.values()) f.on = false; apply(); allScreen(false); };
 
   $('start').onclick = async () => {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}   // iPhone: play even in silent mode where supported
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); unlockPool(); await ctx.resume();
     try { wake = await navigator.wakeLock?.request('screen'); } catch {}
-    $('start-box').hidden = true; $('player').hidden = false; render(); subscribe();
+    $('start-box').hidden = true; $('player').hidden = false; render(); subscribe(); setScreen(screen);
   };
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible') { try { if (ctx) await ctx.resume(); if (wake !== null) wake = await navigator.wakeLock?.request('screen'); } catch {} }

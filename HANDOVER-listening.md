@@ -75,6 +75,47 @@ Then write a small Node script in `server/`:
 - Call `l.tick()` every 100 ms.
 - Connect a `ws` client to `ws://localhost:8790/signup/listen/ws`, send `{"sub":[2]}`, and count binary messages by first byte.
 
+
+## Step 2 DONE (code), awaiting a live test: screening a past performance
+How it works:
+- On the desk: **Public listening → Screening a recording**.
+  1. Pick a recording and a camera.
+  2. Click **Prepare sound**. This makes `recordings/<s>/listen/phoneN.m4a`: mono AAC, from `catalogue/mixes/phoneN-conversation.wav`, or from mic + heard.
+  3. Turn it on.
+- The gallery screen opens `/screening?k=<monitor key>` (the link is shown on the desk). It plays the chosen camera silently on a loop and POSTs its position to `/screen-api/pos` every second.
+- The Mac sends `{type:'screen', live, session, t, playing, feeds:[{id,label,colour,url}]}` through the relay. The relay connects for live listening OR a screening (`RelayLink.also`). The DO keeps the screen message separately from live status and gives both to each new listener.
+- Phones load `/signup/listen/audio/<session>/phoneN.m4a`. The Worker passes it to the Mac with Cloudflare caching (`cacheEverything`, 1 day). The Mac serves only the session being screened.
+- The visitor page's "On the screen" section follows the screen: it seeks when off by more than 0.5 s, and otherwise nudges playbackRate by up to ±5 %. Volume goes through WebAudio gain, because iPhones ignore `audio.volume`. The Start tap unlocks 8 audio elements, because iPhones only allow sound after a tap.
+
+Files:
+- `server/screening.js`
+- `server/public/screening.html`
+- `server/tests/screening.test.js`
+- `server/server.js`: `sendRange`, the public audio route, `/screen-api/*`, `/api/screening`, the `/screening` route, and the wiring at the bottom
+- `server/listen.js`: RelayLink
+- the Screening section in `listening.html`
+- the "On the screen" section in `listen.html`
+- the Worker's `src/listen.js` and `src/index.js`
+
+Verified:
+- 207/207 tests pass.
+- Local relay test: a new listener gets the screen message straight away, with feeds "1 Red", "4 Yellow", and then a position update every second.
+- The Worker is deployed (9f42ec87). Mother was restarted with this code (5 Dec, after checking no sign-up talk was running).
+- Route gates: `/screening` without the key gives 403. Sound for a session that isn't being screened gives 404.
+
+NOT verified:
+- On real phones, especially iPhone: does the sound start after the Start tap and stay in sync? Is Cloudflare actually caching the .m4a?
+- The screen page with a real long recording that has two video files.
+- Ed's live test: on the desk, Public listening → choose 2026-11-30-13-39-10 → Prepare sound → open the screen link on the gallery monitor → turn on → open the visitor link on a phone.
+
+## Coordination between Claude and the ChatGPT agent (from 5 Dec)
+- Claude's work is committed: live listening (19f8e94), plus screening in the commit after it.
+  - That commit also includes the ChatGPT agent's `server/listen.js` change: discard waiting and unencoded sound when a performer is muted, cut or leaves. It also includes that change's test in `server/tests/listen.test.js`. Both were in the working tree, and tests passed with them.
+- Claude stops when out of credits and comes back on Sunday 7 Dec. Until then, the ChatGPT agent owns everything.
+- Leave a short dated note at the end of this file about what you changed, so whoever picks up next can see it.
+- Still uncommitted, and belonging to other work (room, cameras, objects, docs): leave them alone unless they're your own.
+- Never stash, reset or switch branches. Commit only your own files, by name.
+
 ## Next work, in order
 1. Ed's live test, then fix whatever it shows.
 2. Step 2, the screening sync: one gallery screen plays a past performance, and visitors' phones play that performance's per-performer audio in sync. Design notes are in `server/docs/listening.md`.

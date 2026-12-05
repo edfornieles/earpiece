@@ -172,7 +172,9 @@ export default {
       if (path === '/signup/') return asset('/signup.html', { 'cache-control': 'no-store' });
       if (path === '/signup/book') return asset('/book.html', { 'cache-control': 'no-store' });
       if (path === '/signup/listen' || path === '/signup/listen/') return path.endsWith('/') ? asset('/listen.html', { 'cache-control': 'no-cache' }) : Response.redirect(new URL('/signup/listen/' + url.search, url), 301);
-      if (path === '/signup/listen/ws' || path === '/signup/listen/source') return env.LISTEN.get(env.LISTEN.idFromName('gallery')).fetch(request);   // public listening relay (listen.js)
+      // The screened recording's sound files come from the Mac; Cloudflare keeps a copy so many phones don't load the studio's connection.
+    if (path.startsWith('/signup/listen/audio/')) return fetch(request, { cf: { cacheEverything: true, cacheTtl: 86400 } });
+    if (path === '/signup/listen/ws' || path === '/signup/listen/source') return env.LISTEN.get(env.LISTEN.idFromName('gallery')).fetch(request);   // public listening relay (listen.js)
       if (['/signup/audio.js', '/signup/worklets.js', '/signup/stendig.css'].includes(path)) return asset(path.replace('/signup', ''), { 'cache-control': 'no-cache' });
       if (path === '/signup/voice') {   // the spoken conversation: here (one Durable Object per person), or on the Mac if no Gemini key is set here
         if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'no' }, 400);

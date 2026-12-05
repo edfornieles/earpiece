@@ -1,0 +1,81 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Screening — Mother</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;overflow:hidden;cursor:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#msg{position:fixed;inset:0;display:grid;place-items:center;text-align:center;color:#888;font-size:22px;padding:40px}
+#start{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:inherit;font-size:22px;padding:18px 26px;background:#fff;color:#000;border:0;cursor:pointer}
+</style></head><body>
+<video id="v" muted playsinline preload="auto"></video>
+<div id="msg">Loading…</div>
+<button id="start" hidden>Start the screening</button>
+<script>
+// The gallery screen: plays the recording chosen on the desk (Public listening → Screening), on a loop, silently.
+// Visitors hear it on their phones, which follow the position this page reports every second.
+(() => {
+  const K = new URLSearchParams(location.search).get('k') || '';
+  const v = document.getElementById('v'), msg = document.getElementById('msg'), startBtn = document.getElementById('start');
+  let info = null, segs = [], from = 0, to = 0, T = 0, last = performance.now(), playing = false;
+
+  async function load() {
+    try {
+      const r = await fetch('/screen-api/info?k=' + encodeURIComponent(K)); if (!r.ok) throw Error(r.status === 403 ? 'This screen needs its link from the desk (with its key).' : 'The studio computer did not answer.');
+      const d = await r.json();
+      const key = d.session ? d.session.name + '|' + (d.camera || '') : '';
+      if (key !== load.key) {
+        load.key = key; info = d.session;
+        v.removeAttribute('src'); v.dataset.file = ''; v.load();
+        if (!info) { segs = []; msg.textContent = 'Nothing chosen to screen yet.'; msg.hidden = false; return; }
+        const cam = (d.camera && info.cameras.includes(d.camera)) ? d.camera : info.cameras[0];
+        segs = info.video.filter((x) => x.name === cam).sort((a, b) => a.offset - b.offset);
+        from = segs.length ? segs[0].offset : 0;
+        to = info.duration || (segs.length ? Math.max(...segs.map((g) => g.offset + g.duration)) : 0);
+        T = from;
+      }
+      msg.hidden = !!info && d.on; if (info && !d.on) msg.textContent = 'Screening is switched off on the desk.';
+      playing = !!info && d.on && to > from;
+    } catch (e) { msg.textContent = e.message; msg.hidden = false; }
+  }
+  const segAt = (t) => segs.find((g) => t >= g.offset && t < g.offset + (g.duration || 1e9));
+  function place() {
+    const g = segAt(T);
+    if (!g) { if (!v.paused) v.pause(); v.style.visibility = 'hidden'; return; }
+    v.style.visibility = 'visible';
+    if (v.dataset.file !== g.file) {
+      v.dataset.file = g.file; v.dataset.tried = '';
+      v.src = '/screen-api/video?k=' + encodeURIComponent(K) + '&f=' + encodeURIComponent(g.file);
+      v.onloadedmetadata = () => { v.currentTime = Math.max(0, T - g.offset); if (playing) v.play().catch(() => { startBtn.hidden = false; }); };
+      v.onerror = () => {   // fall back to the lighter copy the catalogue makes
+        if (v.dataset.tried) return; v.dataset.tried = '1';
+        v.src = '/screen-api/video?k=' + encodeURIComponent(K) + '&f=' + encodeURIComponent(g.file.replace(/^video\//, 'catalogue/proxies/'));
+      };
+      return;
+    }
+    if (v.readyState < 1 || v.seeking) return;
+    const at = T - g.offset;
+    if (Math.abs(v.currentTime - at) > 0.4 && performance.now() - (v._fix || 0) > 1500) { v._fix = performance.now(); v.currentTime = Math.max(0, at); }
+    if (playing && v.paused) v.play().catch(() => { startBtn.hidden = false; });
+    if (!playing && !v.paused) v.pause();
+  }
+  // The clock: the picture follows it, and so do the phones.
+  setInterval(() => {
+    const now = performance.now(), dt = (now - last) / 1000; last = now;
+    if (playing) {
+      const g = segAt(T);
+      if (g && v.readyState >= 2 && !v.paused && !v.seeking) T = g.offset + v.currentTime;   // the picture is the clock while it plays
+      else T += dt;
+      if (T >= to) T = from;   // loop
+    }
+    place();
+  }, 100);
+  setInterval(async () => {
+    if (!info) return;
+    try {
+      const r = await fetch('/screen-api/pos?k=' + encodeURIComponent(K), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: info.name, t: T, playing }) });
+      const d = await r.json();
+      if (d.session !== info.name || !!d.on !== playing) load();
+    } catch {}
+  }, 1000);
+  startBtn.onclick = () => { startBtn.hidden = true; v.play().catch(() => {}); document.documentElement.requestFullscreen?.().catch(() => {}); };
+  load(); setInterval(load, 5000);
+})();
+</script></body></html>

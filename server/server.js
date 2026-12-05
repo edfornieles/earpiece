@@ -545,6 +545,20 @@ function acceptSignup(d, { ip, photos, id, token }) {
   if (isNew) draftMail(signup, signupEmails.received(signup, signups.page(), bookLink(signup)), 'received');
   return { signup, isNew };
 }
+// Stream a file, with byte ranges (for audio and video players).
+function sendRange(req, res, file, headers = {}) {
+  const size = fs.statSync(file).size, range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+  const type = TYPES[path.extname(file).toLowerCase()] || (file.endsWith('.m4a') ? 'audio/mp4' : 'application/octet-stream');
+  if (range) {
+    const start = Number(range[1] || 0), end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start >= size) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${start}-${end}/${size}`, 'accept-ranges': 'bytes', 'content-length': end - start + 1, ...headers });
+    return fs.createReadStream(file, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes', ...headers });
+  return fs.createReadStream(file).pipe(res);
+}
+
 async function signupPage(req, res, u, p) {
   try {
     if (p === '/signup/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, 'signup.html')).pipe(res); }
@@ -1060,6 +1074,12 @@ const server = http.createServer(async (req, res) => {
   // SIGNUP_URL (e.g. https://mother.edfornieles.com): the public sign-up's home. Other addresses send people there.
   if ((p === '/signup' || p === '/signup/') && process.env.SIGNUP_URL && !process.env.SIGNUP_URL.includes('//' + String(req.headers.host || ''))) { res.writeHead(302, { location: process.env.SIGNUP_URL.replace(/\/+$/, '') + '/signup/' + u.search }); return res.end(); }
   if (p === '/signup') { res.writeHead(301, { location: '/signup/' + u.search }); return res.end(); }
+  if (p.startsWith('/signup/listen/audio/')) {   // public: the screened recording's sound, one file per performer
+    const [sess, name] = p.slice('/signup/listen/audio/'.length).split('/').map(decodeURIComponent);
+    const f = screening.file(sess, name);
+    if (!f) { res.writeHead(404); return res.end(); }
+    return sendRange(req, res, f, { 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' });
+  }
   if (p.startsWith('/signup/')) return signupPage(req, res, u, p);
   if (p === '/book') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return fs.createReadStream(path.join(PUB, p.slice(1) + '.html')).pipe(res); }
   if (p.startsWith('/signup-api/')) return signupApi(req, res, u, p);
@@ -1123,6 +1143,24 @@ const server = http.createServer(async (req, res) => {
       return json(res, { ok: true, number: x.number, name: x.name });
     }
     res.writeHead(404); return res.end();
+  }
+  // The gallery screen that plays a past performance (/screening). Visitors' phones follow its position.
+  if (p === '/screen-api/info') {
+    if (!mon) { res.writeHead(403); return res.end(); }
+    const i = screening.info();
+    return json(res, { on: screening.cfg.on, camera: screening.cfg.camera, session: i && { name: i.name, title: i.title, duration: i.duration, cameras: i.cameras, video: i.video.map((v) => ({ name: v.name, file: v.file, offset: +v.offset || 0, duration: +v.duration || 0 })) } });
+  }
+  if (p === '/screen-api/pos' && req.method === 'POST') {
+    if (!mon) { res.writeHead(403); return res.end(); }
+    let body = ''; for await (const c of req) body += c;
+    try { const d = JSON.parse(body || '{}'); if (d.session === screening.cfg.session) screening.position(d); } catch {}
+    return json(res, { ok: true, on: screening.cfg.on, session: screening.cfg.session, camera: screening.cfg.camera });
+  }
+  if (p === '/screen-api/video') {   // only the screened session's camera files (or their lighter copies)
+    const rel = path.normalize(String(u.searchParams.get('f') || '')), dir = screening.cfg.session && sessionDirOf(screening.cfg.session);
+    const f = dir && /^(video|catalogue\/proxies)\//.test(rel) && !rel.includes('..') && path.join(dir, rel);
+    if (!mon || !f || !fs.existsSync(f)) { res.writeHead(mon ? 404 : 403); return res.end(); }
+    return sendRange(req, res, f);
   }
   if (p === '/welcome-api/info') {   // the welcome station: the join link as a QR code, and whether there's an intro film
     if (!mon) { res.writeHead(403); return res.end(); }
@@ -1618,6 +1656,21 @@ const server = http.createServer(async (req, res) => {
     // The four Mothers: their briefs and voices, which one performs the next session, and the one performing now.
     const mothersView = () => ({ instance: T0, standby: STANDBY, shared: readBrief(), next: mothers.next, current: STANDBY ? null : session.mother,
       mothers: mothers.list.map((m) => ({ ...m, changed: m.brief !== mothers.defaults(m.id)?.brief })), voices: ai.VOICES.map((v) => v.name) });
+    if (p === '/api/screening' && req.method === 'GET') {
+      const list = fs.existsSync(REC_ROOT) ? fs.readdirSync(REC_ROOT).filter((d) => !d.startsWith('_') && d !== stamp && fs.existsSync(path.join(REC_ROOT, d, 'session.json'))).sort().reverse() : [];
+      return json(res, { ...screening.view(), recordings: list.map((d) => { const i = screening.info(d); return i && { name: d, title: i.title, duration: i.duration, people: i.people.length }; }).filter(Boolean), screenLink: `/screening?k=${MONITOR_KEY}` });
+    }
+    if (p === '/api/screening' && req.method === 'POST') {   // choose the recording, the camera; on/off; make the phones' sound files
+      let body = ''; for await (const c of req) body += c;
+      try {
+        const d = JSON.parse(body || '{}');
+        screening.set({ session: d.session, camera: d.camera, on: d.on });
+        if (d.prepare) screening.prepare(screening.cfg.session).catch((e) => { screening.making = { ...(screening.making || {}), error: e.message }; });
+        logWho('screening_changed', { ...(d.session !== undefined ? { session: d.session } : {}), ...(typeof d.on === 'boolean' ? { on: d.on } : {}), ...(d.prepare ? { prepare: true } : {}) });
+        listenRelay.update(); listenRelay.sendStatus();
+        return json(res, screening.view());
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
     if (p === '/api/listen' && req.method === 'GET') return json(res, { ...listen.view(), relay: listenRelay.on(), qr: await QRCode.toString(listen.link, { type: 'svg', margin: 2 }) });
     if (p === '/api/listen' && req.method === 'POST') {   // public listening: on/off, delay, mute one performer
       try {
@@ -1943,6 +1996,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/protocols') { res.writeHead(302, { location: '/programs' + (u.search || '') }); return res.end(); }   // Protocols folded into Scores
   if (p === '/signups') p = '/signups.html';
   if (p === '/listening') p = '/listening.html';
+  if (p === '/screening') { if (!mon) { res.writeHead(403); return res.end(); } p = '/screening.html'; }
   if (p === '/face-test') p = '/face-test.html';
   if (p === '/speed') p = '/speed.html';
   if (p === '/schedule') p = '/schedule.html';
@@ -1977,6 +2031,13 @@ const listen = new Listen({
 const listenRelay = new RelayLink({ listen, url: process.env.CLOUD_SIGNUP_URL, key: process.env.SYNC_KEY, WebSocket: require('ws'), log: (t) => logEvent(t, {}) });
 setInterval(() => listen.tick(), 100);
 setInterval(() => { listenRelay.update(); listenRelay.sendStatus(); }, 2000);
+// Screening a past performance: the gallery screen plays it, visitors' phones follow (screening.js).
+const { Screening } = require('./screening');
+const screening = new Screening({
+  settings: settings.screening || {}, save: (c) => { settings.screening = c; saveSettings(); },
+  dirOf: (n) => sessionDirOf(n), send: (t) => listenRelay.send(t), log: (t, d) => logEvent(t, d || {}),
+});
+listenRelay.also = { wanted: () => !!screening.cfg.on, message: () => screening.message() };
 const controls = new Set();
 const monitors = new Set();   // camera screens: they see pictures, names and captions, and can't do anything
 // ---------- sounds: tracks and the beep, to every phone or chosen ones, once or looping ----------
@@ -2083,6 +2144,7 @@ function safetyHeard(s, text) {
 function cutPhone(s, said, by = 'participant') {
   if (s.cut) return;
   s.cut = { at: Date.now(), said, by };
+  listen.discard(s.id);
   stopAi(s, 'participant said cut');
   if (s.live) { s.live.close(); s.live = null; logEvent('live_end', { id: s.id, why: 'cut' }); }
   const shared = scoreRunner?.runs?.get(s.id), withThem = shared?.phones?.filter((p) => p !== s.id) || [];
@@ -2442,6 +2504,7 @@ function endParticipant(s, why) {
   if (v) { v.end = Number(clock()); savePeople(); }
   if (s.debrief) { logWho('debrief_end', { phone: s.id, name: s.name, why }); s.debrief = null; }
   s.waiting = true; s.history = []; s.pid = null; s.visitToken = null; s.vad.reset();
+  listen.discard(s.id);
   send(s.ws, { type: 'reset' });
   toControls({ type: 'participants', list: list() }); state(s);
 }

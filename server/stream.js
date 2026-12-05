@@ -14,8 +14,9 @@ const API = 'https://api.cloudflare.com/client/v4/accounts/';
 class Stream {
   constructor({ env = process.env, settings = {}, save = () => {}, log = () => {}, fetchFn = fetch, spawnFn = spawn }) {
     this.account = env.CF_ACCOUNT_ID; this.token = env.CF_STREAM_TOKEN;
-    this.cfg = { live: null, camera: null, on: false, customer: env.CF_STREAM_CUSTOMER || null, ...settings };
-    if (env.CF_STREAM_CUSTOMER) this.cfg.customer = env.CF_STREAM_CUSTOMER;
+    this.cfg = { live: null, camera: null, on: false, customer: null, ...settings };
+    // Accepts the code, "customer-<code>" or the whole subdomain, as copied from the Stream page.
+    if (env.CF_STREAM_CUSTOMER) this.cfg.customer = String(env.CF_STREAM_CUSTOMER).trim().replace(/^https?:\/\//, '').replace(/^customer-/, '').replace(/\..*$/, '');
     this.save = save; this.log = log; this.fetch = fetchFn; this.spawn = spawnFn;
     this.proc = null; this.err = ''; this.uploading = null; this.restartTimer = null;
   }

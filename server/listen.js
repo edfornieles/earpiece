@@ -81,7 +81,7 @@ class Listen {
   // What visitors see: who can be listened to now. A muted or cut performer stays listed, marked off.
   status() {
     const feeds = this.enabled ? this.feeds().map((f) => ({ id: f.id, label: label(f.id), colour: COLOURS[(f.id - 1) % COLOURS.length], on: !f.cut && !this.cfg.muted.includes(f.id) })) : [];
-    return { type: 'status', live: this.enabled && feeds.length > 0, delay: this.cfg.delay, feeds };
+    return { type: 'status', video: this.video || null, live: this.enabled && feeds.length > 0, delay: this.cfg.delay, feeds };
   }
   view() {
     const live = new Map(this.feeds().map((f) => [f.id, f]));

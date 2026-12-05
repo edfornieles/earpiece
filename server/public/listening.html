@@ -45,6 +45,16 @@ table.feeds td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-ali
   <div class="facts"><span>Sound for phones: <b id="sc-ready">…</b></span><span>Screen: <b id="sc-live">…</b></span></div>
   <p class="lead" style="margin-top:12px">Open this on the gallery screen's computer (full screen, sound off): <a id="sc-link" target="_blank" rel="noopener"><code id="sc-linktext"></code></a></p>
 
+  <h2>Watching from outside the gallery</h2>
+  <p class="lead">Adds the picture to the same visitor page, through Cloudflare Stream, so people anywhere can watch as well as listen. Performers are then visible to anyone with the link.</p>
+  <p class="lead" id="st-setup" hidden>Not set up yet: Cloudflare Stream must be switched on for the account, and CF_ACCOUNT_ID and CF_STREAM_TOKEN (a token allowed to edit Stream) added to server/.env, then Mother restarted.</p>
+  <div class="master">
+    <label>Live camera <select id="st-cam"></select></label>
+    <button class="big" id="st-live" disabled>Live picture is off · Turn on</button>
+    <button id="st-up" disabled>Upload the screened recording's picture</button>
+  </div>
+  <div class="facts"><span>Live picture: <b id="st-state">…</b></span><span>Recording's picture: <b id="st-upstate">…</b></span></div>
+
   <h2>Link for visitors</h2>
   <div class="share">
     <div class="qr" id="qr"></div>
@@ -117,6 +127,26 @@ table.feeds td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-ali
   $('sc-prep').onclick = () => changeScreen({ prepare: true });
   $('sc-toggle').onclick = () => changeScreen({ on: !sc.on });
   loadScreen(); setInterval(loadScreen, 2000);
+  // Watching from outside the gallery (Cloudflare Stream)
+  let st = null;
+  function paintStream() {
+    if (!st) return;
+    $('st-setup').hidden = st.ready;
+    const co = st.cameras.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+    if ($('st-cam').dataset.k !== co) { $('st-cam').innerHTML = co; $('st-cam').dataset.k = co; }
+    if (document.activeElement !== $('st-cam') && st.camera) $('st-cam').value = st.camera;
+    $('st-live').disabled = !st.ready || !st.cameras.length;
+    $('st-live').textContent = st.on ? 'Live picture is on · Turn off' : 'Live picture is off · Turn on';
+    $('st-state').textContent = !st.ready ? 'not set up' : !st.on ? 'off' : st.liveUrl ? 'sending' : st.error ? 'trouble: ' + st.error : st.running ? 'starting…' : 'reconnecting…';
+    const u = st.uploading, busy = u && !u.error && u.done < u.total;
+    $('st-up').disabled = !st.ready || busy || !(sc && sc.session);
+    $('st-upstate').textContent = !st.ready ? 'not set up' : busy ? `uploading ${u.done + 1} of ${u.total}…` : u && u.error ? 'failed: ' + u.error : st.uploaded ? 'uploaded' + (st.customer ? '' : ' (waiting for the Stream address)') : 'not uploaded';
+  }
+  async function loadStream() { try { st = await api('stream'); paintStream(); } catch (e) { $('st-state').textContent = e.message; } }
+  async function changeStream(body) { try { st = { ...st, ...(await api('stream', body)) }; paintStream(); } catch (e) { toast(e.message); } }
+  $('st-live').onclick = () => changeStream(st.on ? { live: false } : { live: true, camera: $('st-cam').value });
+  $('st-up').onclick = () => changeStream({ upload: true });
+  loadStream(); setInterval(loadStream, 3000);
   load(); setInterval(load, 2000);
 })();
 </script>

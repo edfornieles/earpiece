@@ -37,6 +37,9 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
 .card .d{font-size:14px;color:var(--dim)}
 .card .go{grid-row:1/4;grid-column:2;font-size:28px;font-weight:700}
 .card.none{cursor:default;color:var(--dim)}
+.vrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 4px;font-size:14px}.vrow button{padding:8px 12px;font-size:14px}
+#vid{width:100%;aspect-ratio:16/9;background:#000;display:block}
+#vbox.hide #vid{display:none}
 .back{border:0;padding:0 0 14px;font-weight:700;font-size:16px;background:none}
 .note{border-top:1px solid var(--ink);margin-top:26px;padding-top:12px}
 </style></head><body><main>
@@ -51,6 +54,8 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     <button class="back" id="back" type="button">← View</button>
     <h1 id="ptitle">Live</h1>
     <p class="dim" id="psub"></p>
+    <div id="vbox" hidden><video id="vid" playsinline muted></video>
+      <div class="vrow"><button id="vtog" type="button">Hide the picture</button><span id="lagbox" hidden>Sound <button id="lag-" type="button">earlier</button><button id="lag+" type="button">later</button></span></div></div>
     <div class="row"><button id="all">Everyone</button><button id="none">Nobody</button></div>
     <ul class="feeds" id="feeds"></ul>
     <section id="screen-box" hidden>
@@ -115,7 +120,7 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     f.level = Math.min(1, Math.sqrt(sum / n) * 6);
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(gainFor(f));
     const now = ctx.currentTime;
-    if (f.t < now + 0.05 || f.t > now + 1.5) f.t = now + 0.3;   // start (or catch up) with a little cushion against network jitter
+    if (f.t < now + 0.05 + lag || f.t > now + 1.5 + lag) f.t = now + 0.3 + lag;   // start (or catch up) with a little cushion against network jitter
     src.start(f.t); f.t += n / RATE;
   }
   function connect() {
@@ -205,6 +210,36 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     const f = sfeeds.get(+e.target.closest('.feed').dataset.sid); if (f) { f.vol = +e.target.value; followScreen(); }
   });
 
+
+  // ── The picture, for people watching away from the gallery (Cloudflare Stream, HLS). Muted: the sound is per performer.
+  const vid = $('vid'); let vSrc = '', hls = null, lag = 0, showPic = true;
+  function loadHlsJs() { return window.Hls ? Promise.resolve() : new Promise((ok, bad) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js'; sc.onload = ok; sc.onerror = bad; document.head.appendChild(sc); }); }
+  async function setVideo(url) {
+    if (url === vSrc) return; vSrc = url;
+    if (hls) { hls.destroy(); hls = null; }
+    if (!url) { vid.removeAttribute('src'); vid.load(); return; }
+    if (vid.canPlayType('application/vnd.apple.mpegurl')) vid.src = url;
+    else { try { await loadHlsJs(); if (vSrc !== url) return; hls = new Hls({ liveSyncDurationCount: 3 }); hls.loadSource(url); hls.attachMedia(vid); } catch { vid.src = url; } }
+    vid.play().catch(() => {});
+  }
+  function showVideo() {   // which picture fits what the visitor chose
+    let url = null;
+    if (mode === 'live') url = status.video || null;
+    if (mode === 'screen' && screen.live && screen.video) { const t = screenTarget(), g = screen.video.find((x) => t >= x.offset && t < x.offset + (x.duration || 1e9)); url = g ? g.hls : null; vid._seg = g || null; }
+    $('vbox').hidden = !url; $('lagbox').hidden = mode !== 'live';
+    setVideo(url);
+    if (mode === 'screen' && vid._seg && vid.readyState >= 1 && screen.playing) {   // keep it in step with the gallery screen
+      const at = screenTarget() - vid._seg.offset;
+      if (Math.abs(vid.currentTime - at) > 0.8) vid.currentTime = Math.max(0, at);
+      if (vid.paused && showPic) vid.play().catch(() => {});
+    }
+  }
+  setInterval(() => { if (mode) showVideo(); }, 1000);
+  $('vtog').onclick = () => { showPic = !showPic; $('vbox').classList.toggle('hide', !showPic); $('vtog').textContent = showPic ? 'Hide the picture' : 'Show the picture'; if (showPic) vid.play().catch(() => {}); else vid.pause(); };
+  // Live picture runs some seconds behind; the sound can be held back to match it.
+  $('lag+').onclick = () => { lag = Math.min(30, lag + 1); for (const f of feeds.values()) f.t = 0; $('psub').textContent = `Sound held back ${lag} s more to match the picture.`; };
+  $('lag-').onclick = () => { lag = Math.max(0, lag - 1); for (const f of feeds.values()) f.t = 0; $('psub').textContent = lag ? `Sound held back ${lag} s more to match the picture.` : 'Sound as it comes.'; };
+
   // Tap: on/off. Press and hold: only this one. Slider: volume.
   let hold = null, held = false;
   $('feeds').addEventListener('pointerdown', (e) => {
@@ -234,16 +269,16 @@ button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:7
     }
     ctx.resume().catch(() => {});
     mode = m; $('choose').hidden = true; $('player').hidden = false; window.scrollTo(0, 0);
-    render.key = ''; renderScreen.key = ''; render(); subscribe(); setScreen(screen);
+    render.key = ''; renderScreen.key = ''; render(); subscribe(); setScreen(screen); showVideo();
   }
-  $('back').onclick = () => { mode = null; subscribe(); followScreen(); $('player').hidden = true; $('choose').hidden = false; renderCards(); };
+  $('back').onclick = () => { mode = null; setVideo(null); subscribe(); followScreen(); $('player').hidden = true; $('choose').hidden = false; renderCards(); };
   $('cards').addEventListener('click', (e) => { const c = e.target.closest('.card[data-m]'); if (c) open(c.dataset.m); });
   function renderCards() {
     const n = (k) => `${k} ${k === 1 ? 'performer' : 'performers'}`;
     const live = status.live && (status.feeds || []).length, scr = screen.live && (screen.feeds || []).length;
     let h = '';
-    if (live) h += `<li class="card live" data-m="live"><span class="k">Live now</span><span class="t">The performance</span><span class="d">${n(status.feeds.length)}${status.delay ? ` · ${status.delay} s behind` : ''}</span><span class="go">→</span></li>`;
-    if (scr) h += `<li class="card" data-m="screen"><span class="k">On the gallery screen</span><span class="t">${screen.title || 'A past performance'}</span><span class="d">${n(screen.feeds.length)} · in step with the screen</span><span class="go">→</span></li>`;
+    if (live) h += `<li class="card live" data-m="live"><span class="k">Live now</span><span class="t">The performance</span><span class="d">${n(status.feeds.length)}${status.delay ? ` · ${status.delay} s behind` : ''}${status.video ? ' · with picture' : ''}</span><span class="go">→</span></li>`;
+    if (scr) h += `<li class="card" data-m="screen"><span class="k">On the gallery screen</span><span class="t">${screen.title || 'A past performance'}</span><span class="d">${n(screen.feeds.length)} · in step with the screen${screen.video ? ' · with picture' : ''}</span><span class="go">→</span></li>`;
     if (!h) h = '<li class="card none"><span class="t">Nothing is playing right now.</span><span class="d">This page updates by itself when something starts.</span></li>';
     if ($('cards').innerHTML !== h) $('cards').innerHTML = h;
   }

@@ -1656,6 +1656,22 @@ const server = http.createServer(async (req, res) => {
     // The four Mothers: their briefs and voices, which one performs the next session, and the one performing now.
     const mothersView = () => ({ instance: T0, standby: STANDBY, shared: readBrief(), next: mothers.next, current: STANDBY ? null : session.mother,
       mothers: mothers.list.map((m) => ({ ...m, changed: m.brief !== mothers.defaults(m.id)?.brief })), voices: ai.VOICES.map((v) => v.name) });
+    if (p === '/api/stream' && req.method === 'GET') return json(res, { ...stream.view(), cameras: streamCams().map((c) => ({ id: c.id, name: c.name })), uploaded: (() => { const dir = screening.cfg.session && sessionDirOf(screening.cfg.session); const i = screening.info(); const cam = i && (screening.cfg.camera && i.cameras.includes(screening.cfg.camera) ? screening.cfg.camera : i.cameras[0]); return !!(dir && cam && stream.uploaded(dir, cam)); })() });
+    if (p === '/api/stream' && req.method === 'POST') {   // live camera out on/off; upload the screened recording's video
+      let body = ''; for await (const c of req) body += c;
+      try {
+        const d = JSON.parse(body || '{}');
+        if (d.live === true) { const c = streamCams().find((x) => x.id === d.camera) || streamCams()[0]; if (!c) throw Error('No network camera to send out.'); await stream.startLive(c.id, c.url); }
+        if (d.live === false) stream.stopLive();
+        if (d.upload) {
+          const i = screening.info(); if (!i) throw Error('Choose a recording to screen first.');
+          const cam = screening.cfg.camera && i.cameras.includes(screening.cfg.camera) ? screening.cfg.camera : i.cameras[0];
+          stream.upload(i.name, i.dir, cam, i.video).then(() => listenRelay.sendStatus()).catch(() => {});
+        }
+        logWho('stream_changed', { ...(typeof d.live === 'boolean' ? { live: d.live, camera: d.camera || null } : {}), ...(d.upload ? { upload: true } : {}) });
+        return json(res, stream.view());
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
     if (p === '/api/screening' && req.method === 'GET') {
       const list = fs.existsSync(REC_ROOT) ? fs.readdirSync(REC_ROOT).filter((d) => !d.startsWith('_') && d !== stamp && fs.existsSync(path.join(REC_ROOT, d, 'session.json'))).sort().reverse() : [];
       return json(res, { ...screening.view(), recordings: list.map((d) => { const i = screening.info(d); return i && { name: d, title: i.title, duration: i.duration, people: i.people.length }; }).filter(Boolean), screenLink: `/screening?k=${MONITOR_KEY}` });
@@ -2036,8 +2052,15 @@ const { Screening } = require('./screening');
 const screening = new Screening({
   settings: settings.screening || {}, save: (c) => { settings.screening = c; saveSettings(); },
   dirOf: (n) => sessionDirOf(n), send: (t) => listenRelay.send(t), log: (t, d) => logEvent(t, d || {}),
+  videoOf: (dir, cam) => stream.screenVideo(dir, cam),
 });
 listenRelay.also = { wanted: () => !!screening.cfg.on, message: () => screening.message() };
+// Video for people outside the gallery, through Cloudflare Stream (stream.js). Off until CF_ACCOUNT_ID and CF_STREAM_TOKEN are set.
+const { Stream } = require('./stream');
+const stream = new Stream({ settings: settings.stream || {}, save: (c) => { settings.stream = c; saveSettings(); }, log: (t, d) => logEvent(t, d || {}) });
+const streamCams = () => loadConfig(__dirname).filter((c) => /^rtsps?:\/\//.test(c.main)).map((c) => ({ id: c.id, name: c.name, url: c.main }));
+setInterval(() => { listen.video = stream.liveUrl(); }, 1000);
+if (stream.cfg.on && stream.ready()) { const c = streamCams().find((x) => x.id === stream.cfg.camera); if (c) stream.startLive(c.id, c.url).catch(() => {}); }
 const controls = new Set();
 const monitors = new Set();   // camera screens: they see pictures, names and captions, and can't do anything
 // ---------- sounds: tracks and the beep, to every phone or chosen ones, once or looping ----------

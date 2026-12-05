@@ -13,7 +13,8 @@ const FILE = /^phone(\d+)\.m4a$/;
 
 class Screening {
   // dirOf(name) → the session folder or null. send(json string) → to the relay. ffmpeg: path to ffmpeg.
-  constructor({ settings = {}, save = () => {}, dirOf, send = () => {}, log = () => {}, ffmpeg = 'ffmpeg' }) {
+  constructor({ settings = {}, save = () => {}, dirOf, send = () => {}, log = () => {}, ffmpeg = 'ffmpeg', videoOf = null }) {
+    this.videoOf = videoOf;   // (dir, camera) → [{offset, duration, hls}] for watching from outside the gallery
     this.cfg = { session: null, camera: null, on: false, ...settings };
     this.save = save; this.dirOf = dirOf; this.send = send; this.log = log; this.ffmpeg = ffmpeg;
     this.pos = null;          // { t, playing, at } from the screen
@@ -77,6 +78,7 @@ class Screening {
     if (!i) return { type: 'screen', live: false, feeds: [] };
     const t = this.pos.t + (this.pos.playing ? (Date.now() - this.pos.at) / 1000 : 0);
     return { type: 'screen', live: true, session: i.name, title: i.title, duration: i.duration, t: Math.round(t * 1000) / 1000, playing: this.pos.playing,
+      video: this.videoOf ? this.videoOf(i.dir, this.cfg.camera && i.cameras.includes(this.cfg.camera) ? this.cfg.camera : i.cameras[0]) : null,
       feeds: i.people.filter((p) => p.ready).map((p) => ({ id: p.id, label: p.label, colour: p.colour, url: `/signup/listen/audio/${encodeURIComponent(i.name)}/phone${p.id}.m4a` })) };
   }
   push() { this.send(JSON.stringify(this.message())); }

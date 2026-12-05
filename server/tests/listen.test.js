@@ -73,7 +73,7 @@ test('nothing is made when listening is off, and only phones in a visit are list
   const { l, sent } = make([{ id: 4, cut: false }], { enabled: false, delay: 0 });
   l.mic(4, pcm(2400, 500)); l.tick(0);
   assert.strictEqual(sent.length, 0);
-  assert.deepStrictEqual(l.status(), { type: 'status', live: false, delay: 0, feeds: [] });
+  assert.deepStrictEqual(l.status(), { type: 'status', video: null, live: false, delay: 0, feeds: [] });
   l.set({ enabled: true });
   assert.deepStrictEqual(l.status().feeds, [{ id: 4, label: '4 Yellow', colour: 'Yellow', on: true }]);
   assert.strictEqual(label(1), '1 Red');

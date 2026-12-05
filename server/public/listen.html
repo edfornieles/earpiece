@@ -1,0 +1,140 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Listen — Mother</title>
+<style>
+/* Same Stendig sheet as the sign-up: Helvetica, tight bold type, hairlines, square corners. Colour only for the lanyards. */
+:root{--paper:#fff;--ink:#0a0a0a;--dim:#5c5c58;--faint:#a3a39d;--hair:#d9d9d3;--red:#e2231a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;background:var(--paper);color:var(--ink)}
+body{font:17px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:24px max(18px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.top{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:22px}
+.brand{font-weight:700;font-size:22px;letter-spacing:-.045em}
+.state{font-size:13px;font-weight:700}
+.state.live::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:7px;vertical-align:1px}
+h1{font-size:clamp(40px,11vw,68px);line-height:.88;letter-spacing:-.06em;font-weight:700;margin:0 0 18px}
+p{margin:0 0 12px}.dim{color:var(--dim);font-size:15px}
+button{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--ink);border-radius:0;padding:14px 16px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button.primary{background:var(--ink);color:var(--paper);width:100%;font-weight:700;font-size:19px;padding:18px}
+.row{display:flex;gap:8px;margin:18px 0 10px}.row button{flex:1;font-weight:700}
+.feeds{list-style:none;padding:0;margin:0;border-top:1px solid var(--ink)}
+.feed{border-bottom:1px solid var(--hair);padding:14px 0;display:grid;grid-template-columns:auto 1fr auto;gap:6px 14px;align-items:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.sw{width:44px;height:44px;border:1px solid var(--ink);display:grid;place-items:center;font-weight:700;font-size:20px}
+.name{font-weight:700;font-size:22px;letter-spacing:-.03em;line-height:1.05}
+.sub{font-size:13px;color:var(--dim)}
+.tog{min-width:78px;font-weight:700}
+.feed.on .tog{background:var(--ink);color:var(--paper)}
+.feed.off .name,.feed.off .sw{opacity:.35}
+.vol{grid-column:2/4;width:100%;accent-color:#0a0a0a}
+.meter{height:3px;background:var(--hair);grid-column:2/4;position:relative;overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;width:0;background:var(--ink);transition:width .1s linear}
+.note{border-top:1px solid var(--ink);margin-top:26px;padding-top:12px}
+</style></head><body><main>
+  <div class="top"><span class="brand">Mother</span><span class="state" id="state">Connecting…</span></div>
+  <h1>Listen</h1>
+  <p id="lead">Hear the performers: each one's own voice and what Mother says in their ear. Choose one, a few, or everyone.</p>
+  <section id="start-box">
+    <p class="dim">Put on headphones, so the sound stays with you and not in the room.</p>
+    <button class="primary" id="start">Start listening</button>
+  </section>
+  <section id="player" hidden>
+    <div class="row"><button id="all">Everyone</button><button id="none">Nobody</button></div>
+    <ul class="feeds" id="feeds"></ul>
+    <p class="dim" id="empty">Nothing is playing right now. This page starts by itself when a performance begins.</p>
+    <p class="dim">Tap to turn someone on or off. Press and hold to hear only them.</p>
+  </section>
+  <p class="dim note">Keep this page open while you listen. No sound on an iPhone? Turn off silent mode (the switch on the side). Nothing is recorded from your phone.</p>
+</main>
+<script>
+(() => {
+  const RATE = 16000, $ = (id) => document.getElementById(id);
+  const SWATCH = { Red: '#e2231a', Blue: '#1f4fd1', Green: '#178a3a', Yellow: '#f2c200', Orange: '#f07c00', Purple: '#7a3cc2', Pink: '#ec5aa8', White: '#ffffff', Brown: '#7a4a24', Grey: '#8c8c88' };
+  const LIGHT = new Set(['Yellow', 'White', 'Pink']);
+  const ULAW = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { const u = ~i & 0xff, s = u & 0x80, e = (u >> 4) & 7, m = u & 0x0f; const x = (((m << 3) + 0x84) << e) - 0x84; ULAW[i] = (s ? -x : x) / 32768; }
+
+  let ctx = null, ws = null, wait = 1000, status = { live: false, feeds: [], delay: 0 }, wake = null;
+  const feeds = new Map();   // id -> { info, on, vol, gain, t, level }
+  const want = () => [...feeds.values()].filter((f) => f.info && f.info.on && f.on && f.vol > 0).map((f) => f.info.id);
+  const subscribe = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ sub: ctx ? want() : [] })); };
+
+  function render() {
+    $('state').textContent = status.live ? (status.delay ? `Live · ${status.delay} s behind` : 'Live') : 'Nothing playing';
+    $('state').className = 'state' + (status.live ? ' live' : '');
+    const list = status.feeds || [];
+    $('empty').hidden = list.length > 0;
+    const key = JSON.stringify(list.map((x) => [x.id, x.label, x.on, feeds.get(x.id).on]));
+    if (key === render.key) return;   // unchanged: keep the page as it is (a slider may be in use)
+    render.key = key;
+    $('feeds').innerHTML = list.map((x) => {
+      const f = feeds.get(x.id), on = f.on && x.on, sw = SWATCH[x.colour] || '#fff';
+      return `<li class="feed ${on ? 'on' : 'off'}" data-id="${x.id}">
+        <span class="sw" style="background:${sw};color:${LIGHT.has(x.colour) ? '#0a0a0a' : '#fff'}">${x.id}</span>
+        <span><span class="name">${x.label}</span><br><span class="sub">${x.on ? (on ? 'On' : 'Off') : 'Not available right now'}</span></span>
+        <button class="tog" type="button">${on ? 'On' : 'Off'}</button>
+        <span class="meter"><i></i></span>
+        <input class="vol" type="range" min="0" max="1.5" step="0.05" value="${f.vol}" aria-label="Volume for ${x.label}">
+      </li>`;
+    }).join('');
+  }
+  function setStatus(s) {
+    status = s;
+    for (const x of s.feeds || []) if (!feeds.has(x.id)) feeds.set(x.id, { on: true, vol: 1, gain: null, t: 0, level: 0 });
+    for (const [id, f] of feeds) { f.info = (s.feeds || []).find((x) => x.id === id) || null; }
+    render(); subscribe();
+  }
+  function gainFor(f) {
+    if (!f.gain) { f.gain = ctx.createGain(); f.gain.connect(ctx.destination); }
+    f.gain.gain.value = f.on ? f.vol : 0; return f.gain;
+  }
+  function play(bytes) {
+    const f = feeds.get(bytes[0]); if (!f || !ctx || !f.on) return;
+    const n = bytes.length - 1, buf = ctx.createBuffer(1, n, RATE), d = buf.getChannelData(0); let sum = 0;
+    for (let i = 0; i < n; i++) { const v = ULAW[bytes[i + 1]]; d[i] = v; sum += v * v; }
+    f.level = Math.min(1, Math.sqrt(sum / n) * 6);
+    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(gainFor(f));
+    const now = ctx.currentTime;
+    if (f.t < now + 0.05 || f.t > now + 1.5) f.t = now + 0.3;   // start (or catch up) with a little cushion against network jitter
+    src.start(f.t); f.t += n / RATE;
+  }
+  function connect() {
+    ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/signup/listen/ws'); ws.binaryType = 'arraybuffer';
+    ws.onopen = () => { wait = 1000; subscribe(); };
+    ws.onmessage = (e) => { if (typeof e.data === 'string') { try { const m = JSON.parse(e.data); if (m.type === 'status') setStatus(m); } catch {} } else play(new Uint8Array(e.data)); };
+    ws.onclose = () => { $('state').textContent = 'Reconnecting…'; $('state').className = 'state'; setTimeout(connect, wait); wait = Math.min(wait * 2, 15000); };
+  }
+
+  // Tap: on/off. Press and hold: only this one. Slider: volume.
+  let hold = null, held = false;
+  $('feeds').addEventListener('pointerdown', (e) => {
+    const li = e.target.closest('.feed'); if (!li || e.target.matches('.vol')) return;
+    held = false; hold = setTimeout(() => { held = true; const id = +li.dataset.id; for (const [k, f] of feeds) f.on = k === id; apply(); navigator.vibrate?.(30); }, 550);
+  });
+  const cancel = () => clearTimeout(hold);
+  $('feeds').addEventListener('pointerup', cancel); $('feeds').addEventListener('pointercancel', cancel); $('feeds').addEventListener('pointerleave', cancel);
+  $('feeds').addEventListener('click', (e) => {
+    const li = e.target.closest('.feed'); if (!li || e.target.matches('.vol') || held) return;
+    const f = feeds.get(+li.dataset.id); f.on = !f.on; apply();
+  });
+  $('feeds').addEventListener('input', (e) => {
+    if (!e.target.matches('.vol')) return;
+    const f = feeds.get(+e.target.closest('.feed').dataset.id); f.vol = +e.target.value; if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; subscribe();
+  });
+  function apply() { for (const f of feeds.values()) { if (f.gain) f.gain.gain.value = f.on ? f.vol : 0; if (!f.on) f.t = 0; } render(); subscribe(); }
+  $('all').onclick = () => { for (const f of feeds.values()) f.on = true; apply(); };
+  $('none').onclick = () => { for (const f of feeds.values()) f.on = false; apply(); };
+
+  $('start').onclick = async () => {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}   // iPhone: play even in silent mode where supported
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
+    try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+    $('start-box').hidden = true; $('player').hidden = false; render(); subscribe();
+  };
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'visible') { try { if (ctx) await ctx.resume(); if (wake !== null) wake = await navigator.wakeLock?.request('screen'); } catch {} }
+  });
+  setInterval(() => { for (const li of document.querySelectorAll('.feed')) { const f = feeds.get(+li.dataset.id); if (!f) continue; li.querySelector('.meter i').style.width = Math.round(f.level * 100) + '%'; f.level *= 0.6; } }, 150);
+  connect();
+})();
+</script></body></html>

@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Public listening — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+.pl{max-width:1100px;margin:auto;padding:0 28px 60px}
+.pl h2{font-size:20px;letter-spacing:-.02em;margin:30px 0 8px}
+.pl .lead{color:var(--dim);margin:0 0 14px;max-width:760px}
+.master{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:8px 0 6px}
+.master .big{font-size:18px;padding:12px 20px}
+.master select{font:inherit;padding:9px 11px;background:#111;color:var(--fg);border:1px solid var(--line);border-radius:9px}
+.facts{display:flex;flex-wrap:wrap;gap:22px;margin:10px 0 0;color:var(--dim)}
+.facts b{color:var(--fg)}
+table.feeds{width:100%;border-collapse:collapse;margin-top:6px}
+table.feeds td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:8px;vertical-align:-2px;border:1px solid var(--line)}
+.cut{color:var(--hot);font-weight:700}
+.share{display:grid;grid-template-columns:220px 1fr;gap:22px;align-items:start}
+.share .qr{background:#fff;padding:8px;border-radius:8px}
+.share .qr svg{width:100%;height:auto;display:block}
+.share code{font-size:15px;word-break:break-all}
+@media (max-width:700px){.share{grid-template-columns:1fr}}
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Perform</div><h1>Public listening</h1><p>Gallery visitors listen on their own phones: each performer's voice and what Mother says in their ear. They choose whom they hear.</p></div></header>
+<main class="pl">
+  <div class="master">
+    <button class="big primary" id="toggle" disabled>Loading…</button>
+    <label>Delay <select id="delay"></select></label>
+    <span class="state" id="msg" aria-live="polite"></span>
+  </div>
+  <div class="facts">
+    <span>Listening now: <b id="listeners">0</b></span>
+    <span>Relay: <b id="relay">…</b></span>
+  </div>
+
+  <h2>Performers</h2>
+  <p class="lead">Only people in a visit right now appear here. Muting one stops their public feed at once, including what is still waiting in the delay. A performer who says "cut" is muted automatically until the desk clears the cut.</p>
+  <table class="feeds"><tbody id="feeds"><tr><td class="state">Nobody is in a visit.</td></tr></tbody></table>
+
+  <h2>Link for visitors</h2>
+  <div class="share">
+    <div class="qr" id="qr"></div>
+    <div>
+      <p><code id="link"></code></p>
+      <div class="row" style="display:flex;gap:10px;flex-wrap:wrap"><button id="copy">Copy link</button><a id="open" class="button" target="_blank" rel="noopener"><button type="button">Open the page</button></a></div>
+      <p class="lead" style="margin-top:14px">Print the code for the gallery wall, or show it on a screen. Visitors need headphones, and should use mobile data or guest Wi-Fi, not the performers' network.</p>
+    </div>
+  </div>
+</main>
+<div id="toast" role="status"></div>
+<script>
+(() => {
+  const KEY = new URLSearchParams(location.search).get('k') || '';
+  const q = (p) => `${p}${p.includes('?') ? '&' : '?'}k=${encodeURIComponent(KEY)}`;
+  const api = async (p, body) => { const r = await fetch(q('/api/' + p), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); const d = await r.json().catch(() => ({ error: 'The server could not complete this request.' })); if (!r.ok || d.error) throw new Error(d.error || 'Request failed.'); return d; };
+  const $ = (id) => document.getElementById(id);
+  const SW = ['#e2231a', '#1f4fd1', '#178a3a', '#f2c200', '#f07c00', '#7a3cc2', '#ec5aa8', '#ffffff', '#7a4a24', '#8c8c88'];
+  let d = null, qrShown = false;
+  const toast = (m) => { $('toast').textContent = m; $('toast').style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => { $('toast').style.display = 'none'; }, 4000); };
+
+  function paint() {
+    $('toggle').disabled = false;
+    $('toggle').textContent = d.enabled ? 'Public listening is on · Turn off' : 'Public listening is off · Turn on';
+    $('toggle').classList.toggle('primary', !d.enabled);
+    if (!$('delay').options.length) $('delay').innerHTML = d.delays.map((s) => `<option value="${s}">${s ? s + ' s behind' : 'As live as possible'}</option>`).join('');
+    $('delay').value = String(d.delay);
+    $('listeners').textContent = d.listeners;
+    $('relay').textContent = !d.relay ? 'not set up (CLOUD_SIGNUP_URL / SYNC_KEY)' : d.connected ? 'connected' : d.enabled ? 'connecting…' : 'off';
+    $('feeds').innerHTML = d.feeds.length ? d.feeds.map((f) => `<tr>
+      <td><span class="sw" style="background:${SW[(f.id - 1) % SW.length]}"></span><b>${f.label}</b></td>
+      <td>${f.cut ? '<span class="cut">Cut: muted until cleared</span>' : f.muted ? 'Muted' : d.enabled ? 'Public' : 'Off (listening is off)'}</td>
+      <td style="text-align:right"><button data-id="${f.id}" data-mute="${f.muted ? 0 : 1}">${f.muted ? 'Unmute' : 'Mute'}</button></td></tr>`).join('')
+      : '<tr><td class="state">Nobody is in a visit.</td></tr>';
+    $('link').textContent = d.link; $('open').href = d.link;
+    if (!qrShown && d.qr) { $('qr').innerHTML = d.qr; qrShown = true; }
+  }
+  async function load() { try { d = await api('listen'); paint(); } catch (e) { $('msg').textContent = e.message; } }
+  async function change(body) { try { d = { ...d, ...(await api('listen', body)) }; paint(); } catch (e) { toast(e.message); } }
+  $('toggle').onclick = () => change({ enabled: !d.enabled });
+  $('delay').onchange = () => change({ delay: Number($('delay').value) });
+  $('feeds').onclick = (e) => { const b = e.target.closest('button[data-id]'); if (b) change({ mute: { id: Number(b.dataset.id), on: b.dataset.mute === '1' } }); };
+  $('copy').onclick = async () => { try { await navigator.clipboard.writeText(d.link); toast('Link copied.'); } catch { toast(d.link); } };
+  load(); setInterval(load, 2000);
+})();
+</script>
+<script src="nav.js"></script></body></html>

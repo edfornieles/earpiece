@@ -1,0 +1,96 @@
+# Handover: public live listening (step 1), for the next coding agent
+
+Read `AGENTS.md` first: it covers the project rules, which matter (public repo, commit only your own files, ask before pushing, no secrets). This note covers the one piece of work in progress on 5 Dec 2026.
+
+## What the feature is
+Gallery visitors open a page on their own phone, with headphones, and listen live to the performers. Each performer's feed has both sides: their own mic, plus what Mother says in their earpiece. Visitors choose whom they hear: one person, a few, or everyone. Each feed has its own volume.
+
+Decisions already made with Ed:
+- Both sides in each feed.
+- 15 s delay by default, adjustable down to "as live as possible" (0).
+- Feeds are labelled with a number and a colour ("1 Red", "2 Blue").
+
+Later steps, not started:
+- Step 2: one screen in the gallery plays past performances, and visitors' phones sync their audio to it.
+- Step 3: captions.
+
+Full design: `server/docs/listening.md`.
+
+## How it works
+```
+Mac (server/listen.js)                 Cloudflare Worker "mother-signup"           Visitor phone
+mic + earpiece audio per phone  --->   Durable Object Listen (src/listen.js)  ---> /signup/listen/  (listen.html)
+mixed, 16 kHz mu-law, 100 ms frames    /signup/listen/source?key=SYNC_KEY          WebSocket /signup/listen/ws
+delay + mutes + cut applied on Mac     relays only the feeds each listener wants   sends {sub:[ids]}
+```
+- Binary frame format: `[1 byte phone id][1600 bytes mu-law]`.
+- Text messages from the Mac are the status JSON `{type:'status', live, delay, feeds:[{id,label,colour,on}]}`. The Worker stores it and sends it to each new listener.
+- The Worker sends `{type:'listeners', n}` back to the Mac.
+- Desk control page: `/listening` (`server/public/listening.html`). It has an on/off switch, the delay, per-performer mute, the listener count, the visitor link and a QR code. Its API is `GET/POST /api/listen`.
+- Listening is OFF by default. Feeds exist only while Mother is recording and a visit is active.
+
+## Files (all uncommitted except where noted)
+| File | What |
+|---|---|
+| `server/listen.js` | `Listen` (buffers, mixes, delays, mutes) and `RelayLink` (WebSocket to the Worker, with reconnect) |
+| `server/tests/listen.test.js` | 5 tests, passing. Full suite: 205 passing (`cd server && npm test`) |
+| `server/server.js` | Builds `listen` and `listenRelay` after `const sessions = new Map()`. Hooks: `listen.mic(...)` after the VAD push, and `listen.heard(...)` at both `phoneN-heard` track writes. Adds `/api/listen` and the `/listening` route |
+| `server/public/listen.html` | The visitor page, served by the Worker |
+| `server/public/listening.html` | The desk page |
+| `server/public/nav.js` | Adds "Public listening" under Perform |
+| `server/docs/listening.md` | The design doc |
+| `signup-worker/src/listen.js` | The Durable Object relay |
+| `signup-worker/src/index.js` | Routes `/signup/listen/`, `/signup/listen/ws` and `/signup/listen/source`. Also passes through every path that isn't `/signup*`: that fix is committed as 32e2feb, not pushed |
+| `signup-worker/wrangler.jsonc` | `LISTEN` DO binding and migration tag `v2` |
+| `signup-worker/scripts/build.js` | Copies `listen.html` |
+
+What is already live:
+- The Worker with the relay is deployed to production. `/signup/listen/` returns 200.
+- Mother on the Mac is running this code (restarted 5 Dec around 14:28 UTC), with listening off.
+
+## Status (5 Dec 2026, later): relay bug FIXED, deployed and committed
+- The bug was that Cloudflare handed the relay binary frames as Blobs, not ArrayBuffers, so the phone id byte was read wrong and nothing was forwarded.
+- The fix is in `signup-worker/src/listen.js`:
+  - set `binaryType = 'arraybuffer'`;
+  - accept either type;
+  - read Blobs in order through a promise chain;
+  - forward with `relay(buf)`.
+- Local end-to-end test results:
+  - only the subscribed feed arrives;
+  - the first frame comes about 2.1 s after start with a 2 s delay;
+  - the feed stops at a cut.
+- The Worker is deployed (version 3a599828). `server/` tests: 205/205 pass.
+- NOT done yet:
+  - push: ask Ed first;
+  - a live test during a real recording session. Ed signs in to `mother.edfornieles.com/listening`, turns it on and opens the visitor link on a phone with headphones. Things to watch: iPhone silent mode, audio dropouts, and whether the 15 s delay feels right.
+
+How to repeat the local test:
+```bash
+cd ~/Downloads/earpiece-tracking/signup-worker
+npx wrangler dev --port 8790 --var SYNC_KEY:testkey123 --local
+```
+Then write a small Node script in `server/`:
+- Use the real `Listen` and `RelayLink` against `http://localhost:8790` with key `testkey123`.
+- Feed 2400-sample Int16 tones every 100 ms with `l.mic(1, ...)` and `l.heard(2, ...)`.
+- Call `l.tick()` every 100 ms.
+- Connect a `ws` client to `ws://localhost:8790/signup/listen/ws`, send `{"sub":[2]}`, and count binary messages by first byte.
+
+## Next work, in order
+1. Ed's live test, then fix whatever it shows.
+2. Step 2, the screening sync: one gallery screen plays a past performance, and visitors' phones play that performance's per-performer audio in sync. Design notes are in `server/docs/listening.md`.
+3. Step 3: captions.
+
+## Releasing a change to this feature
+1. Run `cd server && npm test` (all must pass).
+2. Redeploy the Worker if you changed it: `cd signup-worker && npm run deploy`, or the deploy command in its `package.json`.
+3. Restart Mother only if `server/` changed:
+   - First check that no sign-up conversation is running: `/api/signup-talking` must be 0.
+   - Then run `pkill -f "node run.js"; pkill -f "node server.js"`.
+   - Then run `cd server && nohup npm start >> mother.log 2>&1 < /dev/null & disown`.
+4. Commit ONLY the files in the table above, by name. Other sessions have uncommitted room and camera work in the tree: never `git add -A`, never stash, reset or switch branches.
+5. Ask Ed before pushing. The repo is public, so scan the diff for keys and tokens first.
+6. Ed tests it live: he signs in to `mother.edfornieles.com/listening` during a recording session, turns it on and opens the link on a phone with headphones.
+
+## Don't
+- Don't read `server/.keys.json` or `server/.access.json`, and don't print SYNC_KEY, sign-up `?t=` tokens or any key.
+- Don't sign in to anything or enter credentials for Ed.

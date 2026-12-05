@@ -1618,6 +1618,16 @@ const server = http.createServer(async (req, res) => {
     // The four Mothers: their briefs and voices, which one performs the next session, and the one performing now.
     const mothersView = () => ({ instance: T0, standby: STANDBY, shared: readBrief(), next: mothers.next, current: STANDBY ? null : session.mother,
       mothers: mothers.list.map((m) => ({ ...m, changed: m.brief !== mothers.defaults(m.id)?.brief })), voices: ai.VOICES.map((v) => v.name) });
+    if (p === '/api/listen' && req.method === 'GET') return json(res, { ...listen.view(), relay: listenRelay.on(), qr: await QRCode.toString(listen.link, { type: 'svg', margin: 2 }) });
+    if (p === '/api/listen' && req.method === 'POST') {   // public listening: on/off, delay, mute one performer
+      try {
+        const d = await readSetupBody(req);
+        listen.set({ enabled: d.enabled, delay: d.delay, mute: d.mute });
+        logWho('listen_changed', { ...(typeof d.enabled === 'boolean' ? { enabled: d.enabled } : {}), ...(d.delay !== undefined ? { delay: d.delay } : {}), ...(d.mute ? { mute: d.mute } : {}) });
+        listenRelay.update(); listenRelay.sendStatus();
+        return json(res, { ...listen.view(), relay: listenRelay.on() });
+      } catch (e) { return json(res, { error: e.message }, 400); }
+    }
     if (p === '/api/mothers' && req.method === 'GET') return json(res, mothersView());
     if (p === '/api/mothers' && req.method === 'POST') {
       try {
@@ -1932,6 +1942,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/debrief') p = '/debrief.html';
   if (p === '/protocols') { res.writeHead(302, { location: '/programs' + (u.search || '') }); return res.end(); }   // Protocols folded into Scores
   if (p === '/signups') p = '/signups.html';
+  if (p === '/listening') p = '/listening.html';
   if (p === '/face-test') p = '/face-test.html';
   if (p === '/speed') p = '/speed.html';
   if (p === '/schedule') p = '/schedule.html';
@@ -1956,6 +1967,16 @@ const server = http.createServer(async (req, res) => {
 
 // ---------- phones ----------
 const sessions = new Map();   // phone slot -> Session
+// Public listening: visitors' phones hear chosen performers, delayed, via the Cloudflare relay (listen.js, docs/listening.md).
+const { Listen, RelayLink } = require('./listen');
+const listen = new Listen({
+  settings: settings.listen || {}, save: (c) => { settings.listen = c; saveSettings(); },
+  feeds: () => STANDBY ? [] : [...sessions.values()].filter((s) => s.ws && !s.waiting).map((s) => ({ id: s.id, cut: !!s.cut })),
+  link: (process.env.CLOUD_SIGNUP_URL || 'https://mother.edfornieles.com').replace(/\/$/, '') + '/signup/listen/',
+});
+const listenRelay = new RelayLink({ listen, url: process.env.CLOUD_SIGNUP_URL, key: process.env.SYNC_KEY, WebSocket: require('ws'), log: (t) => logEvent(t, {}) });
+setInterval(() => listen.tick(), 100);
+setInterval(() => { listenRelay.update(); listenRelay.sendStatus(); }, 2000);
 const controls = new Set();
 const monitors = new Set();   // camera screens: they see pictures, names and captions, and can't do anything
 // ---------- sounds: tracks and the beep, to every phone or chosen ones, once or looping ----------
@@ -2824,7 +2845,7 @@ setInterval(() => {
     while (lead < (s.jitterBuffer ? 0.3 : 0.25) && s.pending.length >= (s.ttsDone ? 1 : FRAME)) {   // ahead of playback: little, so nothing queues up on the phone
       const chunk = s.pending.subarray(0, FRAME); s.pending = s.pending.subarray(chunk.length);
       if (s.ws && s.ws.readyState === 1) s.ws.send(chunk);
-      track(`phone${s.id}-heard`).write(chunk);
+      track(`phone${s.id}-heard`).write(chunk); listen.heard(s.id, chunk);
       track(`phone${s.id}-ai`).write(chunk);
       s.playSent += chunk.length / 2; lead = s.playSent / RATE - (now - s.playT0) / 1000;
     }
@@ -3081,7 +3102,7 @@ wss.on('connection', (ws, req) => {
           const s = sessions.get(id);
           if (!s || s.visitToken !== talk.visits.get(id)) continue;
           if (s.ws && s.ws.readyState === 1) s.ws.send(pcm);
-          track(`phone${id}-heard`).write(pcm);
+          track(`phone${id}-heard`).write(pcm); listen.heard(id, pcm);
         }
         return;
       }
@@ -3235,6 +3256,7 @@ wss.on('connection', (ws, req) => {
         track(`phone${id}-mic`).write(pcm);   // the recording keeps the raw sound
         const heard = (s.gainIn ||= new ai.Gain()).process(pcm);   // a quiet phone mic, brought up to speaking level
         if (s.live) { s.live.append(heard); } else s.vad.push(heard);   // Live mode: the realtime model listens itself
+        listen.mic(id, heard);   // public listening (only while it is on)
         const out = Buffer.alloc(heard.length + 2); out.writeUInt16LE(id, 0); heard.copy(out, 2);
         for (const c of controls) if (c.readyState === 1) c.send(out);
         return;

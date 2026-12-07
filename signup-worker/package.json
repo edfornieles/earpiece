@@ -1,0 +1,11 @@
+{
+  "name": "mother-signup",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.js",
+    "dev": "node scripts/build.js && wrangler dev",
+    "db:init": "wrangler d1 execute mother-signup --remote --file schema.sql",
+    "deploy": "node scripts/build.js && wrangler deploy"
+  },
+  "devDependencies": { "wrangler": "4.170.0" }
+}

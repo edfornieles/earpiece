@@ -1,0 +1,115 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Your sessions — Mother</title>
+<style>
+/* Stendig sheet, as the sign-up page. */
+:root{--paper:#fff;--ink:#0a0a0a;--dim:#5c5c58;--hair:#d9d9d3;--red:#e2231a}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;background:var(--paper);color:var(--ink)}
+body{font:17px/1.45 "Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+main{max-width:640px;margin:0 auto;padding:24px max(18px,env(safe-area-inset-right)) calc(56px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
+.top{border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:22px;font-weight:700;font-size:22px;letter-spacing:-.045em}
+h1{font-size:clamp(40px,11vw,64px);line-height:.88;letter-spacing:-.06em;margin:0 0 16px}
+h2{font-size:22px;letter-spacing:-.035em;margin:30px 0 6px}
+p{margin:0 0 12px}.dim{color:var(--dim);font-size:15px}
+.card{border:2px solid var(--ink);padding:16px;margin:18px 0}
+.card .when{font-size:28px;font-weight:700;letter-spacing:-.04em;line-height:1.05;margin:4px 0 8px}
+.card small{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+button,.btn{display:block;width:100%;font:inherit;font-weight:700;text-align:center;padding:14px;border:2px solid var(--ink);border-radius:0;background:var(--ink);color:var(--paper);margin-top:10px;cursor:pointer;text-decoration:none}
+button.ghost,.btn.ghost{background:transparent;color:var(--ink);border-width:1px;font-weight:400}
+button:disabled{opacity:.3;cursor:default}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.err{color:var(--red);font-weight:700;font-size:15px;margin-top:12px}
+.ok{font-weight:700}
+.fday{border-top:1px solid var(--ink);padding:12px 0 14px}
+.fday header{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.fday header b{font-size:20px;letter-spacing:-.03em}.fday header small{display:block;font-size:13px;color:var(--dim)}
+.fday header button{width:auto;margin:0;padding:6px 10px;font-size:13px;font-weight:400;background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.ftimes{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}
+.ftimes button{margin:0;padding:12px 8px;font-size:15px;background:transparent;color:var(--ink);border:1px solid var(--ink)}
+.ftimes button small{display:block;font-weight:400;font-size:12px}
+.ftimes button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.fweek{font-size:12px;font-weight:700;margin:22px 0 4px;text-transform:uppercase;letter-spacing:.06em}
+button:focus-visible,.btn:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+</style></head><body><main>
+<div class="top">Mother</div>
+<h1 id="hi">Your sessions</h1>
+<p class="dim" id="sub">Loading…</p>
+<p class="dim" id="talkback" hidden>Want to tell Mother more about yourself? <a id="talklink">Talk with Mother again</a></p>
+<div id="offer"></div>
+<div id="mine"></div>
+<div id="freebox" hidden>
+  <h2>When you're free</h2>
+  <p class="dim">Tap every session you could come to. We'll email you to check one with you.</p>
+  <div id="free-days"></div>
+  <label class="dim" for="freenote" style="display:block;margin:16px 0 6px">Anything else about when you can come? <span>(optional, e.g. "only afternoons", "away 20–27 January")</span></label>
+  <textarea id="freenote" maxlength="1000" rows="3" style="width:100%;font:inherit;padding:10px;border:1px solid currentColor;background:transparent;color:inherit"></textarea>
+  <button id="savefree" disabled>Save</button>
+</div>
+<p class="err" id="err" role="alert"></p>
+</main><script>
+(() => {
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const T = new URLSearchParams(location.search).get('t') || '';
+if (T) { document.getElementById('talklink').href = '/signup/?t=' + encodeURIComponent(T); document.getElementById('talkback').hidden = false; }
+const BASE = location.pathname.startsWith('/signup/') ? '/signup/api/' : '/signup-api/';
+const day = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const end = (x) => { const m = +x.start.slice(0, 2) * 60 + +x.start.slice(3) + x.minutes; return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const when = (x) => `${day(x.date)}, ${x.start}–${end(x)}`;
+let data = null, free = new Set(), dirty = false;
+async function call(body) {
+  const r = await fetch(BASE + 'booking?t=' + encodeURIComponent(T), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const d = await r.json(); if (!r.ok) throw Error(d.error || 'Something went wrong. Please try again.'); return d;
+}
+// Google Calendar link (London time) for a confirmed session
+const gcal = (x) => { const t = (hm) => x.date.replace(/-/g, '') + 'T' + hm.replace(':', '') + '00';
+  return 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: 'Mother' + (x.note ? ` (${x.note})` : ''), dates: `${t(x.start)}/${t(end(x))}`, ctz: 'Europe/London', details: 'Your session of Mother. Please arrive a few minutes early. Your page: ' + location.href, location: data.page.where || '' }); };
+function render() {
+  const d = data;
+  $('hi').textContent = `Hi ${d.name}`;
+  $('sub').textContent = d.offer ? 'We would love you to come to this session. Can you make it?' : d.booking ? 'You are confirmed. See you there.' : 'Tell us when you are free, and we will email you to check a session with you.';
+  $('offer').innerHTML = d.offer ? `<div class="card"><small>Can you come?</small><div class="when">${esc(when(d.offer))}</div>${d.offer.note ? `<p class="dim">${esc(d.offer.note)}</p>` : ''}${d.page.where ? `<p class="dim">Where: ${esc(d.page.where)}</p>` : ''}
+    <button id="yes">Yes, I'll be there</button><button class="ghost" id="no">I can't make it</button></div>` : '';
+  $('mine').innerHTML = d.booking ? `<div class="card"><small>Your session</small><div class="when">${esc(when(d.booking))}</div>${d.page.where ? `<p class="dim">Where: ${esc(d.page.where)}</p>` : ''}
+    <div class="two"><a class="btn" href="${esc(gcal(d.booking))}" target="_blank" rel="noopener">Google Calendar</a><a class="btn ghost" href="${BASE}calendar?t=${encodeURIComponent(T)}">Apple or Outlook</a></div>
+    <button class="ghost" id="cancel">I can no longer come</button></div>` : '';
+  if (!dirty) { free = new Set(d.free || []); if (document.activeElement !== $('freenote')) $('freenote').value = d.note || ''; }
+  renderFree();
+  if ($('yes')) $('yes').onclick = () => answer('confirm');
+  if ($('no')) $('no').onclick = () => answer('decline');
+  if ($('cancel')) $('cancel').onclick = async () => {
+    if (!confirm('Let us know you can no longer come? Your place is given up.')) return;
+    try { data = await call({ op: 'cancel' }); render(); $('sub').textContent = 'Thank you for letting us know. Tell us when else you are free.'; } catch (e) { $('err').textContent = e.message; }
+  };
+}
+async function answer(op) {
+  try { data = await call({ op }); render(); window.scrollTo(0, 0); $('sub').textContent = op === 'confirm' ? 'Confirmed. Add it to your calendar below.' + (data.mail ? ' We have emailed you the details.' : '') : 'Thank you for letting us know. We will check another session with you.'; }
+  catch (e) { $('err').textContent = e.message; data = await call().catch(() => data); render(); }
+}
+function renderFree() {
+  const today = new Date().toISOString().slice(0, 10), slots = data.slots.filter((x) => x.date >= today), days = [...new Set(slots.map((x) => x.date))];
+  $('freebox').hidden = !days.length; let week = '';
+  $('free-days').innerHTML = days.map((dd) => {
+    const xs = slots.filter((x) => x.date === dd), note = xs.find((x) => x.note)?.note || '', all = xs.every((x) => free.has(x.id));
+    const w = /test/i.test(note) ? 'Testing days' : /opening/i.test(note) ? 'Opening weekend' : 'The exhibition';
+    const head = w !== week ? `<div class="fweek">${esc(w)}</div>` : ''; week = w;
+    return `${head}<div class="fday"><header><span><b>${esc(day(dd))}</b>${note ? `<small>${esc(note)}</small>` : ''}</span><button type="button" data-day="${dd}">${all ? 'Clear day' : xs.length === 2 ? 'Full day' : 'Whole day'}</button></header>
+      <div class="ftimes">${xs.map((x) => `<button type="button" data-id="${x.id}" aria-pressed="${free.has(x.id)}"${!x.left && !free.has(x.id) ? ' disabled' : ''}>${x.start}–${end(x)}<small>${x.mine ? 'your session' : !x.left ? 'full' : xs.length === 2 ? 'half day' : ''}</small></button>`).join('')}</div></div>`;
+  }).join('');
+  $('savefree').disabled = !dirty;
+}
+$('freenote').addEventListener('input', () => { dirty = true; $('savefree').disabled = false; });
+$('free-days').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  if (b.dataset.id) free.has(b.dataset.id) ? free.delete(b.dataset.id) : free.add(b.dataset.id);
+  if (b.dataset.day) { const xs = data.slots.filter((x) => x.date === b.dataset.day && (x.left || free.has(x.id))), all = xs.every((x) => free.has(x.id)); xs.forEach((x) => all ? free.delete(x.id) : free.add(x.id)); }
+  dirty = true; renderFree();
+});
+$('savefree').onclick = async () => {
+  $('savefree').disabled = true;
+  try { data = await call({ op: 'free', slots: [...free], note: $('freenote').value }); dirty = false; render(); $('savefree').textContent = 'Saved'; setTimeout(() => { $('savefree').textContent = 'Save'; }, 2000); }
+  catch (e) { $('err').textContent = e.message; $('savefree').disabled = false; }
+};
+call().then((d) => { data = d; render(); }).catch((e) => { $('sub').textContent = e.message; });
+})();
+</script></body></html>

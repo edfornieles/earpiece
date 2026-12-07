@@ -1,0 +1,55 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reply speed — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+  .big { display:flex; gap:32px; flex-wrap:wrap; margin:4px 0 8px; } .big b { display:block; font-size:44px; line-height:.9; letter-spacing:-.06em; } .big span { font-size:12px; }
+  .stages { display:flex; height:34px; border:1px solid currentColor; margin:10px 0 4px; overflow:hidden; } .stages div { display:flex; align-items:center; justify-content:center; font-size:11px; white-space:nowrap; overflow:hidden; border-right:1px solid currentColor; }
+  .stages div:last-child { border-right:0; } .s-wait { background:rgba(127,127,127,.15); } .s-pictures { background:rgba(198,40,40,.25); } .s-send { background:rgba(127,127,127,.3); } .s-ai { background:rgba(26,127,55,.25); } .s-toPhone { background:rgba(178,106,0,.25); }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid rgba(127,127,127,.25); white-space:nowrap; } th { font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  .wrap { overflow-x:auto; } .bad { color:#c62828; font-weight:600; } .ok { color:#1a7f37; }
+  svg { width:100%; height:80px; display:block; } .key { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; } .key i { display:inline-block; width:10px; height:10px; margin-right:5px; border:1px solid currentColor; vertical-align:-1px; }
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Setup</div><h1>Reply speed</h1><p>How quickly Mother answers in live mode: from the moment a participant stops talking to her voice leaving for their phone. Run a rehearsal and watch this.</p></div></header>
+<main><div id="notice" class="notice" role="status"></div>
+<section class="panel">
+  <h2>Recent replies <span class="hint" id="count"></span></h2>
+  <div class="big" id="big"></div>
+  <div class="stages" id="stages"></div>
+  <div class="key"><span><i class="s-wait"></i>Mac deciding to reply</span><span><i class="s-pictures"></i>Gathering camera pictures</span><span><i class="s-send"></i>Sending</span><span><i class="s-ai"></i>AI starts speaking</span><span><i class="s-toPhone"></i>To the phone</span></div>
+  <p class="hint">Typical of the last 20 replies. Not counted: the half-second of silence the AI waits for before deciding someone has finished, and the phone's own buffer and earpiece (Bluetooth adds more).</p>
+</section>
+<section class="panel">
+  <h2>This Mac's load</h2>
+  <div class="big" id="loadbig"></div>
+  <svg id="loadgraph" viewBox="0 0 600 80" preserveAspectRatio="none"></svg>
+  <p class="hint" id="loadhint"></p>
+</section>
+<section class="panel">
+  <h2>Each reply</h2>
+  <div class="wrap"><table><thead><tr><th>Time</th><th>Phone</th><th>Total</th><th>Deciding</th><th>Pictures</th><th>Sending</th><th>AI</th><th>To phone</th><th>Mac load</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section></main>
+<div id="toast" role="status"></div><script src="setup.js"></script><script>
+const { $, api } = Setup;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sec = (ms) => ms == null ? '–' : (ms / 1000).toFixed(ms < 1000 ? 2 : 1) + ' s';
+const STAGES = [['wait', 'Deciding'], ['pictures', 'Pictures'], ['send', 'Sending'], ['ai', 'AI'], ['toPhone', 'To phone']];
+function render(d) {
+  $('count').textContent = d.count ? `(${d.count} measured since Mother started)` : '';
+  if (!d.median.total) {
+    $('big').innerHTML = `<div><b>–</b><span>No live replies measured yet${d.livePhones ? '' : ': no phone is in live mode'}</span></div>`; $('stages').innerHTML = '';
+  } else {
+    const t = d.median.total, cls = t > 2000 ? 'bad' : t < 1200 ? 'ok' : '';
+    $('big').innerHTML = `<div><b class="${cls}">${sec(t)}</b><span>typical reply</span></div><div><b>${sec(d.slow.total)}</b><span>slowest 1 in 10</span></div><div><b>${sec(d.median.ai)}</b><span>of which the AI</span></div><div><b>${sec(d.median.pictures)}</b><span>of which pictures</span></div>`;
+    const sum = STAGES.reduce((a, [k]) => a + Math.max(0, d.median[k] || 0), 0) || 1;
+    $('stages').innerHTML = STAGES.map(([k, label]) => { const v = Math.max(0, d.median[k] || 0); return v ? `<div class="s-${k}" style="width:${(v / sum * 100).toFixed(1)}%" title="${label}: ${sec(v)}">${v / sum > 0.12 ? `${label} ${sec(v)}` : ''}</div>` : ''; }).join('');
+  }
+  const busy = d.loadNow / d.cores;
+  $('loadbig').innerHTML = `<div><b class="${busy > 1.2 ? 'bad' : busy < 0.7 ? 'ok' : ''}">${d.loadNow}</b><span>load now (${d.cores} cores)</span></div><div><b>${d.livePhones}</b><span>phones in live mode</span></div>`;
+  $('loadhint').textContent = busy > 1.2 ? 'More work is waiting than this Mac has cores: quit other apps (browsers, video) during shows.' : busy > 0.7 ? 'Busy. Fine for now; keep other apps closed during shows.' : 'Plenty of room.';
+  const pts = d.load, max = Math.max(d.cores * 1.5, ...pts.map((p) => p.v));
+  const line = pts.map((p, i) => `${(i / Math.max(1, pts.length - 1) * 600).toFixed(1)},${(80 - p.v / max * 76).toFixed(1)}`).join(' ');
+  const coreY = (80 - d.cores / max * 76).toFixed(1);
+  $('loadgraph').innerHTML = `<line x1="0" x2="600" y1="${coreY}" y2="${coreY}" stroke="currentColor" stroke-dasharray="4 4" opacity=".4"/><polyline points="${line}" fill="none" stroke="currentColor" stroke-width="2"/>`;
+  $('rows').innerHTML = d.recent.map((r) => `<tr><td>${esc(new Date(r.at).toLocaleTimeString())}</td><td>${esc(r.name || 'Phone ' + r.phone)}</td><td class="${r.total > 2000 ? 'bad' : ''}">${sec(r.total)}</td><td>${sec(r.wait)}</td><td>${sec(r.pictures)}${r.images ? ` <span class="hint">(${r.images})</span>` : ''}</td><td>${sec(r.send)}</td><td>${sec(r.ai)}</td><td>${sec(r.toPhone)}</td><td>${r.load}</td></tr>`).join('') || '<tr><td colspan="9" class="hint">Nothing yet.</td></tr>';
+}
+async function load() { try { render(await api('reply-speed')); $('notice').textContent = ''; } catch (e) { $('notice').textContent = e.message; } }
+load(); setInterval(() => { if (!document.hidden) load(); }, 3000);
+</script></body></html>

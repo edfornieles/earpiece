@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Face test — Mother</title><link rel="stylesheet" href="setup.css">
+<style>
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .big { display:flex; gap:28px; flex-wrap:wrap; margin:6px 0 4px; } .big b { display:block; font-size:40px; line-height:.9; letter-spacing:-.06em; } .big span { font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:7px 8px; border-bottom:1px solid currentColor; border-color:rgba(127,127,127,.25); vertical-align:top; }
+  th { font-size:11px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
+  .wrap { overflow-x:auto; } .rate { font-size:22px; font-weight:700; letter-spacing:-.03em; }
+  .good { color:#1a7f37; } .bad { color:#c62828; } .meh { color:#b26a00; }
+  ol.steps { padding-left:20px; line-height:1.55; } ol.steps li { margin-bottom:6px; }
+  select { max-width:240px; }
+</style></head><body>
+<header class="pagehead"><div><div class="eyebrow">Setup</div><h1>Face test</h1><p>How well the room camera recognises people from their sign-up photos. The desk says who each person in the room is; the test counts how often the camera agrees.</p></div></header>
+<main><div id="notice" class="notice" role="status"></div>
+<section class="panel">
+  <h2>How to run it</h2>
+  <ol class="steps">
+    <li>Two or three of you sign up on the sign-up page with <b>face matching: yes</b> and front and side photos. Check below that each of you shows as <b>enrolled</b>.</li>
+    <li>Start tracking on the Room page, with the camera you'll use in the show.</li>
+    <li>Walk into the room. When the camera has a box around each of you, name the boxes below (this is the truth the test checks against).</li>
+    <li>Press <b>Start test</b>. Leave <b>photos only</b> ticked for the first run: the camera won't learn new views, so this measures the sign-up photos alone. (Anyone with views already learned in the room is easier to recognise: clear them first for a fair photos-only run.)</li>
+    <li>For about five minutes, do what participants will do: walk, sit, stand at the edges, face away, look at the camera, stand together. Then press <b>Stop</b>.</li>
+    <li>Run it again with <b>photos only</b> unticked to see how much learning in the room helps.</li>
+  </ol>
+</section>
+<section class="panel">
+  <h2>Who's in the room</h2>
+  <p id="trackstate" class="hint"></p>
+  <div class="wrap"><table><thead><tr><th>Person box</th><th>Named as</th><th>Say who this is</th></tr></thead><tbody id="tracks"></tbody></table></div>
+  <h2 style="margin-top:22px">Enrolled for face matching</h2>
+  <p id="enrolled" class="hint"></p>
+</section>
+<section class="panel">
+  <div class="row"><h2 style="margin:0;flex:1">Test</h2>
+    <label style="display:inline-flex;gap:6px;align-items:center;margin:0;font-size:14px"><input type="checkbox" id="nolearn" checked style="width:auto;margin:0"> photos only (don't learn in the room)</label>
+    <input id="label" placeholder="Note, e.g. lights on, corner camera" maxlength="80" style="max-width:260px">
+    <button id="start" class="primary">Start test</button><button id="stop">Stop</button></div>
+  <p id="teststate" class="hint" style="margin-top:10px"></p>
+  <div class="big" id="totals"></div>
+  <div class="wrap"><table><thead><tr><th>Person</th><th>Recognised</th><th>Faces read</th><th>Right</th><th>Taken for someone else</th><th>Missed</th><th>Typical score</th><th>Face size</th><th>First match</th></tr></thead><tbody id="results"></tbody></table></div>
+  <p class="hint" style="margin-top:10px">Score: how alike the face is to their photos (a match needs <span id="thr">0.40</span>). "Missed" with a typical near-miss just under that means the threshold, or better photos, would help; a much lower one means the camera angle or distance is the problem. Face size is the face's height in the camera picture: below about 40 pixels recognition gets unreliable.</p>
+</section></main>
+<div id="toast" role="status"></div><script src="setup.js"></script><script>
+const { $, api, toast } = Setup;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let data = null;
+function render() {
+  const f = data.faces || {}, tr = data.tracking || {}, t = data.test;
+  const reg = (f.registered || []).filter((p) => p.face);
+  $('enrolled').innerHTML = !f.ready ? 'Face recognition is not set up on this computer.' : reg.length ? reg.map((p) => `${esc(p.name)} #${p.number}: ${p.enrolled ? `<b>enrolled</b> from ${p.photoViews} photo${p.photoViews === 1 ? '' : 's'}${p.learnedViews ? ` + ${p.learnedViews} views learned in the room <button class="forget link" data-pid="${esc(p.pid)}">clear learned views</button>` : ''}` : p.problem ? `<span class="bad">${esc(p.problem)}</span>` : 'waiting'}`).join(' · ') : 'Nobody has agreed to face matching yet.';
+  $('trackstate').textContent = tr.running ? `Tracking is running${tr.camera ? ` on ${tr.camera}` : ''}${f.source ? `, reading faces from the ${f.source}` : ''}.` : 'Tracking is off. Start it on the Room page.';
+  const opts = '<option value="">Choose…</option>' + reg.map((p) => `<option value="${esc(p.pid)}">${esc(p.name)} #${p.number}</option>`).join('');
+  const sel = document.activeElement?.closest?.('#tracks') ? null : 1;
+  if (sel) $('tracks').innerHTML = (tr.tracks || []).map((k) => `<tr data-id="${esc(k.id)}"><td>${esc(k.id)}</td><td>${k.name ? `${esc(k.name)} <span class="hint">(${k.by === 'desk' ? 'by the desk' : 'by face'})</span>` : '<span class="hint">nobody</span>'}</td><td class="row"><select>${opts}</select><button class="name">Name</button></td></tr>`).join('') || '<tr><td colspan="3" class="hint">No people in view.</td></tr>';
+  $('start').disabled = !!t?.running; $('stop').disabled = !t?.running;
+  if (!t) { $('teststate').textContent = 'No test yet.'; $('totals').innerHTML = ''; $('results').innerHTML = ''; return; }
+  $('thr').textContent = t.threshold;
+  $('teststate').innerHTML = `${t.running ? '<b>Running</b>' : 'Finished'} · ${Math.floor(t.seconds / 60)}m ${t.seconds % 60}s · ${t.noLearn ? 'photos only' : 'learning in the room'}${t.label ? ` · ${esc(t.label)}` : ''}${t.file ? ` · saved to ${esc(t.file)}` : ''}`;
+  $('totals').innerHTML = `<div><b>${t.frames}</b><span>pictures checked</span></div><div><b>${t.faces}</b><span>faces found</span></div><div><b>${t.facesOutsideAnyPerson}</b><span>faces outside a person box</span></div><div><b>${t.facesInUnnamedPeople}</b><span>faces of unnamed people${t.unnamedTakenFor.length ? ` (taken for ${t.unnamedTakenFor.map((x) => `${esc(x.name)} ×${x.times}`).join(', ')})` : ''}</span></div>`;
+  $('results').innerHTML = t.people.map((p) => `<tr><td>${esc(p.name)}</td><td class="rate ${p.rate == null ? '' : p.rate >= 60 ? 'good' : p.rate >= 25 ? 'meh' : 'bad'}">${p.rate == null ? '–' : p.rate + '%'}</td><td>${p.seen}</td><td>${p.correct}</td><td class="${p.wrong ? 'bad' : ''}">${p.wrong}${p.takenFor.length ? `<br><span class="hint">${p.takenFor.map((x) => `${esc(x.name)} ×${x.times}`).join(', ')}</span>` : ''}</td><td>${p.missed}${p.medianNearMiss != null ? `<br><span class="hint">near-miss ${p.medianNearMiss}</span>` : ''}</td><td>${p.medianScore ?? '–'}</td><td>${p.medianFacePx ?? '–'} px<br><span class="hint">smallest ${p.smallestFacePx ?? '–'}</span></td><td>${p.secondsToFirstMatch == null ? 'not yet' : p.secondsToFirstMatch + ' s'}</td></tr>`).join('') || '<tr><td colspan="9" class="hint">Nothing yet: name the people in the room above, and make sure tracking is running.</td></tr>';
+}
+async function load(body) { try { data = await api('face-test', body); render(); $('notice').textContent = ''; } catch (e) { $('notice').textContent = e.message; } }
+$('tracks').addEventListener('click', (e) => { const b = e.target.closest('.name'); if (!b) return; const tr = b.closest('tr'), pid = tr.querySelector('select').value; if (!pid) return toast('Choose who this is.'); load({ op: 'name', trackId: tr.dataset.id, pid }).then(() => toast('Named')); });
+$('enrolled').addEventListener('click', (e) => { const b = e.target.closest('.forget'); if (!b) return; load({ op: 'clearLearned', pid: b.dataset.pid }).then(() => toast('Learned views set aside (a copy is kept in their folder)')); });
+$('start').onclick = () => load({ op: 'start', noLearn: $('nolearn').checked, label: $('label').value }).then(() => toast('Test started'));
+$('stop').onclick = () => load({ op: 'stop' }).then(() => toast('Test stopped and saved'));
+load(); setInterval(() => { if (!document.hidden && !document.activeElement?.matches?.('select, input')) load(); }, 2000);
+</script></body></html>

@@ -27,6 +27,12 @@ Next things to try, in this order:
 
 Costs, as told to Ed: about $5 a month for storage, plus $1 per 1,000 minutes watched. Ten viewers a day at 30 minutes each comes to about $14 a month. It can be cancelled under Billing after the exhibition; nothing else depends on it.
 
+Running Mother, learnt 7 Dec:
+- **Ed restarts Mother from his own Terminal, not an agent.** macOS only gives the Mac camera (cam1) to programs started from an app that has Camera permission. Started from the Claude app's or an agent's shell, cam1 opens but gets no frames. The Tapo cameras work either way. Command: `cd ~/Downloads/earpiece-tracking/server && pkill -f "node run.js"; pkill -f "node server.js"; sleep 2; NO_OPEN=1 npm start`, after checking no sign-up conversation is running.
+- After about 40 hours up, the RTSP camera readers had died and the pictures froze; a restart fixed it.
+- The Stream live picture turns itself back on after a restart if it was on before. On mother_eye_1 that adds a third stream on top of tracking and the preview, and the picture went pixelated. Keep the live picture off except while testing or during a performance.
+- Checked 7 Dec after Ed's Terminal restart: all five cameras live; Stream live picture off.
+
 ## What the feature is
 Gallery visitors open a page on their own phone, with headphones, and listen live to the performers. Each performer's feed has both sides: their own mic, plus what Mother says in their earpiece. Visitors choose whom they hear: one person, a few, or everyone. Each feed has its own volume.
 
